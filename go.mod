@@ -6,7 +6,7 @@ tool github.com/go-task/task/v3/cmd/task
 
 require (
 	cloud.google.com/go/modelarmor v1.6.0
-	github.com/cloudflare/cloudflare-go/v7 v7.15.0
+	github.com/cloudflare/cloudflare-go/v7 v7.16.0
 	github.com/theopenlane/logx v0.1.1
 	google.golang.org/api v0.317.0
 	google.golang.org/genai v1.79.1
