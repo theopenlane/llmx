@@ -9,7 +9,7 @@ require (
 	github.com/cloudflare/cloudflare-go/v7 v7.16.0
 	github.com/theopenlane/logx v0.1.1
 	google.golang.org/api v0.317.0
-	google.golang.org/genai v1.81.0
+	google.golang.org/genai v1.82.0
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261118221215-c8830f628b3f
 	gotest.tools/v3 v3.5.2
 )
