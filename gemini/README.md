@@ -22,6 +22,7 @@ provider, err := gemini.New(ctx, gemini.Config{
 	gemini.WithSystemInstruction("You extract structured data from audit reports"),
 	gemini.WithTemperature(0.2),
 	gemini.WithMaxOutputTokens(8192),
+	gemini.WithThinkingBudget(0),
 )
 ```
 
@@ -138,14 +139,22 @@ response, err := llmx.Generate(ctx, provider, llmx.GenerateRequest{
 
 ```go
 temperature := float32(0.7)
+thinkingBudget := int32(1024)
 
 response, err := llmx.Generate(ctx, provider, llmx.GenerateRequest{
 	Messages:        []llmx.Message{llmx.UserMessage(llmx.TextPart("Suggest three names"))},
 	Model:           fastModel,
 	Temperature:     &temperature,
 	MaxOutputTokens: 256,
+	ThinkingBudget:  &thinkingBudget,
 })
 ```
+
+`ThinkingBudget` is sent as Gemini's thinking config: 0 turns thinking off, -1 lets the model decide, and nil keeps the provider's `WithThinkingBudget` or the model's default.
+
+## Tool calling
+
+`Tools` are sent as function declarations, with each tool's `Parameters` as its json schema. Function calls come back as `ToolCalls`, with Gemini's thought signature in `Signature`, which `Response.Message()` sends back with the call. A `ToolResult` is sent as a function response under `output`, or under `error` when `IsError` is set. Gemini does not take tools on a request that names a cache, so that returns `llmx.ErrToolsWithCache`.
 
 ## Retries
 

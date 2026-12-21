@@ -1,12 +1,15 @@
 package gemini
 
 import (
+	"encoding/json"
+	"fmt"
+
 	"google.golang.org/genai"
 
 	"github.com/theopenlane/llmx"
 )
 
-// responseChunk is the text, finish reason, and usage of a response's first candidate
+// responseChunk is the text, tool calls, finish reason, and usage of a response's first candidate
 func responseChunk(resp *genai.GenerateContentResponse) llmx.Chunk {
 	var chunk llmx.Chunk
 
@@ -30,12 +33,33 @@ func responseChunk(resp *genai.GenerateContentResponse) llmx.Chunk {
 	}
 
 	for _, part := range candidate.Content.Parts {
-		if part != nil {
-			chunk.Text += part.Text
+		if part == nil {
+			continue
 		}
+
+		if part.FunctionCall != nil {
+			chunk.ToolCalls = append(chunk.ToolCalls, toolCall(part))
+
+			continue
+		}
+
+		chunk.Text += part.Text
 	}
 
 	return chunk
+}
+
+// toolCall converts a function call part, keeping its thought signature so the call can be replayed
+func toolCall(part *genai.Part) llmx.ToolCall {
+	call := part.FunctionCall
+	args := json.RawMessage("{}")
+
+	if call.Args != nil {
+		// the args were decoded from json, so encoding them again cannot fail
+		args, _ = json.Marshal(call.Args)
+	}
+
+	return llmx.ToolCall{ID: call.ID, Name: call.Name, Arguments: args, Signature: part.ThoughtSignature}
 }
 
 // finishReason maps a genai finish reason onto the provider-neutral one
@@ -105,12 +129,90 @@ func requestParts(parts []llmx.Part) ([]*genai.Part, error) {
 			if len(part.Data) > 0 {
 				converted = append(converted, genai.NewPartFromBytes(part.Data, part.MIMEType))
 			}
+		case llmx.PartToolCall:
+			if part.ToolCall == nil {
+				continue
+			}
+
+			callPart, err := functionCallPart(*part.ToolCall)
+			if err != nil {
+				return nil, err
+			}
+
+			converted = append(converted, callPart)
+		case llmx.PartToolResult:
+			if part.ToolResult == nil {
+				continue
+			}
+
+			resultPart, err := functionResponsePart(*part.ToolResult)
+			if err != nil {
+				return nil, err
+			}
+
+			converted = append(converted, resultPart)
 		default:
 			return nil, llmx.ErrUnsupportedPart
 		}
 	}
 
 	return converted, nil
+}
+
+// functionCallPart replays a model's tool call with the thought signature Gemini requires back
+func functionCallPart(call llmx.ToolCall) (*genai.Part, error) {
+	var args map[string]any
+
+	if len(call.Arguments) > 0 {
+		if err := json.Unmarshal(call.Arguments, &args); err != nil {
+			return nil, fmt.Errorf("%w: call to %s: %w", llmx.ErrToolPayload, call.Name, err)
+		}
+	}
+
+	return &genai.Part{
+		FunctionCall:     &genai.FunctionCall{ID: call.ID, Name: call.Name, Args: args},
+		ThoughtSignature: call.Signature,
+	}, nil
+}
+
+// functionResponsePart wraps a tool result as Gemini expects, under output or error
+func functionResponsePart(result llmx.ToolResult) (*genai.Part, error) {
+	var content any
+
+	if len(result.Content) > 0 {
+		if err := json.Unmarshal(result.Content, &content); err != nil {
+			return nil, fmt.Errorf("%w: result of %s: %w", llmx.ErrToolPayload, result.Name, err)
+		}
+	}
+
+	key := "output"
+	if result.IsError {
+		key = "error"
+	}
+
+	return &genai.Part{
+		FunctionResponse: &genai.FunctionResponse{ID: result.ID, Name: result.Name, Response: map[string]any{key: content}},
+	}, nil
+}
+
+// functionTools declares the request's tools to Gemini, nil when it offers none
+func functionTools(tools []llmx.Tool) []*genai.Tool {
+	if len(tools) == 0 {
+		return nil
+	}
+
+	declarations := make([]*genai.FunctionDeclaration, 0, len(tools))
+
+	for _, tool := range tools {
+		declaration := &genai.FunctionDeclaration{Name: tool.Name, Description: tool.Description}
+		if len(tool.Parameters) > 0 {
+			declaration.ParametersJsonSchema = tool.Parameters
+		}
+
+		declarations = append(declarations, declaration)
+	}
+
+	return []*genai.Tool{{FunctionDeclarations: declarations}}
 }
 
 // systemContent returns the request's system instruction, or the provider's when the request sets none
@@ -127,6 +229,7 @@ func (p *Provider) generateConfig(req llmx.GenerateRequest) *genai.GenerateConte
 	cfg := &genai.GenerateContentConfig{
 		Temperature:     new(p.temperature),
 		MaxOutputTokens: p.maxOutputTokens,
+		Tools:           functionTools(req.Tools),
 	}
 
 	if req.Temperature != nil {
@@ -135,6 +238,15 @@ func (p *Provider) generateConfig(req llmx.GenerateRequest) *genai.GenerateConte
 
 	if req.MaxOutputTokens > 0 {
 		cfg.MaxOutputTokens = req.MaxOutputTokens
+	}
+
+	thinkingBudget := p.thinkingBudget
+	if req.ThinkingBudget != nil {
+		thinkingBudget = req.ThinkingBudget
+	}
+
+	if thinkingBudget != nil {
+		cfg.ThinkingConfig = &genai.ThinkingConfig{ThinkingBudget: thinkingBudget}
 	}
 
 	if req.JSON || len(req.ResponseSchema) > 0 {

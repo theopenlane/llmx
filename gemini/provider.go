@@ -100,6 +100,12 @@ func (p *Provider) Stream(ctx context.Context, req llmx.GenerateRequest) iter.Se
 			return
 		}
 
+		if req.Cache != "" && len(req.Tools) > 0 {
+			yield(llmx.Chunk{}, llmx.ErrToolsWithCache)
+
+			return
+		}
+
 		contents, err := requestContents(req.Messages)
 		if err != nil {
 			yield(llmx.Chunk{}, err)
@@ -128,7 +134,8 @@ func (p *Provider) Stream(ctx context.Context, req llmx.GenerateRequest) iter.Se
 // Classify reports whether an error warrants another attempt, retrying transport failures with no api error
 func (p *Provider) Classify(err error) llmx.Disposition {
 	if llmx.ContextDone(err) || errors.Is(err, ErrPromptBlocked) || errors.Is(err, ErrForeignDocument) ||
-		errors.Is(err, llmx.ErrUnsupportedPart) || errors.Is(err, llmx.ErrSystemWithCache) {
+		errors.Is(err, llmx.ErrUnsupportedPart) || errors.Is(err, llmx.ErrSystemWithCache) ||
+		errors.Is(err, llmx.ErrToolsWithCache) || errors.Is(err, llmx.ErrToolPayload) {
 		return llmx.Disposition{}
 	}
 

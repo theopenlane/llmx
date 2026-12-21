@@ -2,6 +2,7 @@ package llmx_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -27,6 +28,40 @@ func TestGenerateCollectsChunks(t *testing.T) {
 	assert.Check(t, response.FinishReason == llmx.FinishMaxTokens)
 	assert.Check(t, response.Usage != nil && response.Usage.InputTokens == 5 && response.Usage.OutputTokens == 2)
 	assert.Check(t, len(provider.Generated) == 1)
+}
+
+func TestGenerateCollectsToolCalls(t *testing.T) {
+	lookup := llmx.ToolCall{ID: "1", Name: "lookup", Arguments: json.RawMessage(`{"q":"x"}`)}
+	list := llmx.ToolCall{ID: "2", Name: "list", Arguments: json.RawMessage(`{}`)}
+
+	provider := &mock.Provider{Chunks: []llmx.Chunk{
+		{Text: "checking", ToolCalls: []llmx.ToolCall{lookup}},
+		{ToolCalls: []llmx.ToolCall{list}, FinishReason: llmx.FinishStop},
+	}}
+
+	response, err := llmx.Generate(context.Background(), provider, llmx.GenerateRequest{})
+
+	assert.NilError(t, err)
+	assert.DeepEqual(t, response.ToolCalls, []llmx.ToolCall{lookup, list})
+	assert.DeepEqual(t, response.Message(), llmx.Message{Role: llmx.RoleModel, Parts: []llmx.Part{
+		llmx.TextPart("checking"), llmx.ToolCallPart(lookup), llmx.ToolCallPart(list),
+	}})
+}
+
+func TestMockTurns(t *testing.T) {
+	call := llmx.ToolCall{Name: "lookup"}
+	provider := &mock.Provider{Turns: [][]llmx.Chunk{mock.ToolCallChunks(call)}, Chunks: mock.TextChunks("done")}
+
+	first, err := llmx.Generate(context.Background(), provider, llmx.GenerateRequest{})
+	assert.NilError(t, err)
+	assert.DeepEqual(t, first.ToolCalls, []llmx.ToolCall{call})
+
+	second, err := llmx.Generate(context.Background(), provider, llmx.GenerateRequest{
+		Messages: []llmx.Message{first.Message(), llmx.ToolResultMessage(llmx.ToolResult{Name: "lookup", Content: json.RawMessage(`{}`)})},
+	})
+	assert.NilError(t, err)
+	assert.Check(t, second.Text == "done")
+	assert.Check(t, len(provider.Generated) == 2)
 }
 
 func TestGenerateReturnsStreamError(t *testing.T) {

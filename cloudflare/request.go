@@ -78,6 +78,10 @@ func (p *Provider) buildRequest(req llmx.GenerateRequest) (chatRequest, error) {
 		return chatRequest{}, ErrCacheUnsupported
 	}
 
+	if len(req.Tools) > 0 {
+		return chatRequest{}, llmx.ErrToolsUnsupported
+	}
+
 	body := chatRequest{
 		Model:         p.model,
 		Stream:        true,

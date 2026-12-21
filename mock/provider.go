@@ -33,6 +33,8 @@ type Provider struct {
 	DeleteErr error
 	// Chunks are what Stream yields in order, including any finish reason or usage
 	Chunks []llmx.Chunk
+	// Turns are the chunks of each Stream call in order, for multi-turn tool use, Chunks is used once they run out
+	Turns [][]llmx.Chunk
 	// StreamErr is yielded after the chunks when set
 	StreamErr error
 	// Disposition is what Classify reports for every error
@@ -81,11 +83,17 @@ func (p *Provider) DeleteCache(_ context.Context, name string) error {
 	return p.DeleteErr
 }
 
-// Stream records the request and yields the configured chunks, then the configured error
+// Stream records the request and yields the next turn's chunks, or the configured chunks, then the configured error
 func (p *Provider) Stream(_ context.Context, req llmx.GenerateRequest) iter.Seq2[llmx.Chunk, error] {
+	turn := len(p.Generated)
 	p.Generated = append(p.Generated, req)
 
-	return p.yieldChunks
+	chunks := p.Chunks
+	if turn < len(p.Turns) {
+		chunks = p.Turns[turn]
+	}
+
+	return chunkStream{chunks: chunks, err: p.StreamErr}.yieldChunks
 }
 
 // Classify reports the configured disposition for every error

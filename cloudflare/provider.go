@@ -90,7 +90,7 @@ func readCompletion(r io.Reader) (llmx.Chunk, error) {
 // Classify reports whether an error warrants another attempt, retrying transport failures with no api error
 func (p *Provider) Classify(err error) llmx.Disposition {
 	if llmx.ContextDone(err) || errors.Is(err, ErrDocumentsUnsupported) || errors.Is(err, ErrCacheUnsupported) ||
-		errors.Is(err, ErrStreamDecode) || errors.Is(err, llmx.ErrUnsupportedPart) {
+		errors.Is(err, ErrStreamDecode) || errors.Is(err, llmx.ErrUnsupportedPart) || errors.Is(err, llmx.ErrToolsUnsupported) {
 		return llmx.Disposition{}
 	}
 

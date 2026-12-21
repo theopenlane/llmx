@@ -37,8 +37,37 @@ A `GenerateRequest` is a list of `Message`s, each a role and `Part`s. Build part
 A request can also:
 
 - set a `ResponseSchema` as a json schema document (`json.RawMessage`), or ask for `JSON` without one
-- override the provider's `SystemInstruction`, `Model`, `Temperature`, and `MaxOutputTokens`
+- override the provider's `SystemInstruction`, `Model`, `Temperature`, `MaxOutputTokens`, and `ThinkingBudget`
 - name a `Cache`, in which case the system instruction comes from the cache and overriding it returns `ErrSystemWithCache`
+- offer `Tools` the model may call, each a name, description, and json schema of its arguments
+
+### Tool calling
+
+When a request offers tools, the `Response` may carry `ToolCalls` instead of, or alongside, text. Run them, then send the model's turn and the results back until it answers without calling a tool:
+
+```go
+messages := []llmx.Message{llmx.UserMessage(llmx.TextPart("How many open risks do we have?"))}
+
+for {
+	response, err := llmx.Generate(ctx, provider, llmx.GenerateRequest{Messages: messages, Tools: tools})
+	if err != nil {
+		return "", err
+	}
+
+	if len(response.ToolCalls) == 0 {
+		return response.Text, nil
+	}
+
+	results := make([]llmx.ToolResult, 0, len(response.ToolCalls))
+	for _, call := range response.ToolCalls {
+		results = append(results, runTool(ctx, call))
+	}
+
+	messages = append(messages, response.Message(), llmx.ToolResultMessage(results...))
+}
+```
+
+`response.Message()` keeps each call's `Signature`, which Gemini requires back with the call. A tool's `Content` is json, and `IsError` marks a failed run so the model can recover. Tool arguments or results that are not valid json return `ErrToolPayload`, tools on a cached request return `ErrToolsWithCache`, and a provider without tool calling returns `ErrToolsUnsupported`.
 
 `llmx.Generate` runs one generation and collects the stream into a `Response`:
 
@@ -65,7 +94,8 @@ provider, err := gemini.New(ctx, gemini.Config{
 
 - `Config` holds connection settings only: `Backend` is `gemini` (api key) or `vertex` (Google Cloud credentials), defaulting to `gemini`
 - `Config.Provisioned()` reports whether the config has enough to make calls, useful for disabling a feature at startup
-- `WithModel`, `WithSystemInstruction`, `WithTemperature`, and `WithMaxOutputTokens` set the provider defaults, an empty model or instruction keeps the default
+- `WithModel`, `WithSystemInstruction`, `WithTemperature`, `WithMaxOutputTokens`, and `WithThinkingBudget` set the provider defaults, an empty model or instruction keeps the default
+- `WithThinkingBudget(0)` turns thinking off, `-1` lets the model decide, and leaving it unset keeps the model's default
 
 ## Model Armor
 

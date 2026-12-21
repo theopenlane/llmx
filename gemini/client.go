@@ -62,6 +62,7 @@ type Provider struct {
 	model             string
 	temperature       float32
 	maxOutputTokens   int32
+	thinkingBudget    *int32
 	systemInstruction *genai.Content
 }
 
@@ -97,6 +98,13 @@ func WithTemperature(temperature float32) Option {
 func WithMaxOutputTokens(maxOutputTokens int32) Option {
 	return func(p *Provider) {
 		p.maxOutputTokens = maxOutputTokens
+	}
+}
+
+// WithThinkingBudget sets the thinking token budget, 0 turns thinking off and -1 lets the model decide, the model's default when unset
+func WithThinkingBudget(budget int32) Option {
+	return func(p *Provider) {
+		p.thinkingBudget = &budget
 	}
 }
 

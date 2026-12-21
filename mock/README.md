@@ -28,6 +28,15 @@ provider := &mock.Provider{Chunks: []llmx.Chunk{
 }}
 ```
 
+Give each `Stream` call its own chunks with `Turns`, to drive a tool calling loop. `Chunks` answers every call after the turns run out:
+
+```go
+provider := &mock.Provider{
+	Turns:  [][]llmx.Chunk{mock.ToolCallChunks(llmx.ToolCall{Name: "lookup", Arguments: json.RawMessage(`{}`)})},
+	Chunks: mock.TextChunks("3 open risks"),
+}
+```
+
 Fail a call with `UploadErr`, `CacheErr`, `DeleteErr`, or `StreamErr`, which is yielded after the chunks. `Disposition` is what `Classify` reports for every error, so a test can drive retry paths:
 
 ```go

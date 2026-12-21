@@ -80,7 +80,7 @@ response, err := llmx.Generate(ctx, provider, llmx.GenerateRequest{
 
 ## Unsupported input
 
-A document part returns `ErrDocumentsUnsupported` and a request naming a cache returns `ErrCacheUnsupported`. Both come back from `Stream` before any request is sent, and `Classify` marks them as not worth retrying.
+A document part returns `ErrDocumentsUnsupported`, a request naming a cache returns `ErrCacheUnsupported`, and a request offering tools returns `llmx.ErrToolsUnsupported`. They come back from `Stream` before any request is sent, and `Classify` marks them as not worth retrying.
 
 ## Retries
 

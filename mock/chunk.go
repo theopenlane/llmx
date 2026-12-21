@@ -12,3 +12,8 @@ func TextChunks(texts ...string) []llmx.Chunk {
 
 	return chunks
 }
+
+// ToolCallChunks returns one chunk carrying the given tool calls, a turn where the model asks to run tools
+func ToolCallChunks(calls ...llmx.ToolCall) []llmx.Chunk {
+	return []llmx.Chunk{{ToolCalls: calls, FinishReason: llmx.FinishStop}}
+}

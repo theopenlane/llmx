@@ -34,9 +34,13 @@ const (
 	PartDocument
 	// PartBytes carries inline Data of MIMEType, sent without an upload
 	PartBytes
+	// PartToolCall carries a ToolCall from an earlier model turn
+	PartToolCall
+	// PartToolResult carries the ToolResult of a call
+	PartToolResult
 )
 
-// Part is one piece of a message, build it with TextPart, DocumentPart, or BytesPart
+// Part is one piece of a message, build it with TextPart, DocumentPart, BytesPart, ToolCallPart, or ToolResultPart
 type Part struct {
 	// Kind says which field carries the content
 	Kind PartKind
@@ -48,6 +52,10 @@ type Part struct {
 	Data []byte
 	// MIMEType is the type of a bytes part, such as application/pdf or image/png
 	MIMEType string
+	// ToolCall is the content of a tool call part
+	ToolCall *ToolCall
+	// ToolResult is the content of a tool result part
+	ToolResult *ToolResult
 }
 
 // TextPart returns a part holding text
@@ -108,6 +116,10 @@ type GenerateRequest struct {
 	Temperature *float32
 	// MaxOutputTokens overrides the provider's response token cap for this request
 	MaxOutputTokens int32
+	// ThinkingBudget overrides the provider's thinking token budget for this request, 0 turns thinking off and -1 lets the model decide
+	ThinkingBudget *int32
+	// Tools are the functions the model may call, its response then carries ToolCalls instead of or alongside text
+	Tools []Tool
 }
 
 // FinishReason is why the model stopped generating
@@ -140,6 +152,8 @@ type Usage struct {
 type Chunk struct {
 	// Text is the response text in this chunk
 	Text string
+	// ToolCalls are the tool calls the model made in this chunk
+	ToolCalls []ToolCall
 	// FinishReason is set on the chunk that ends the response
 	FinishReason FinishReason
 	// Usage is set when the provider reports token counts, usually on the last chunk
