@@ -6,9 +6,6 @@ import (
 	"github.com/theopenlane/llmx"
 )
 
-// jsonMIMEType is the response mime type that asks the model for json
-const jsonMIMEType = "application/json"
-
 // responseChunk is the text, finish reason, and usage of a response's first candidate
 func responseChunk(resp *genai.GenerateContentResponse) llmx.Chunk {
 	var chunk llmx.Chunk
@@ -141,7 +138,7 @@ func (p *Provider) generateConfig(req llmx.GenerateRequest) *genai.GenerateConte
 	}
 
 	if req.JSON || len(req.ResponseSchema) > 0 {
-		cfg.ResponseMIMEType = jsonMIMEType
+		cfg.ResponseMIMEType = llmx.MIMETypeJSON
 	}
 
 	if len(req.ResponseSchema) > 0 {

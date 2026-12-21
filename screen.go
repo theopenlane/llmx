@@ -2,16 +2,10 @@ package llmx
 
 import "context"
 
-// Screener checks an untrusted document before any provider receives it
+// Screener checks untrusted content before any provider receives it
 type Screener interface {
-	// Screen reports which filters matched the pdf
-	Screen(ctx context.Context, pdf []byte) (Verdict, error)
-}
-
-// TextScreener checks untrusted prompt text before any provider receives it
-type TextScreener interface {
-	// ScreenText reports which filters matched the text
-	ScreenText(ctx context.Context, text string) (Verdict, error)
+	// Screen reports which filters matched the part, a text part or a bytes part of a supported mime type
+	Screen(ctx context.Context, part Part) (Verdict, error)
 }
 
 // Verdict is the outcome of screening one document

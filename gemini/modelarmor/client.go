@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"mime"
 	"slices"
 	"strings"
 
@@ -38,11 +39,18 @@ type Client struct {
 	template string
 }
 
-// ensure the client satisfies the llmx screener seams
-var (
-	_ llmx.Screener     = (*Client)(nil)
-	_ llmx.TextScreener = (*Client)(nil)
-)
+// ensure the client satisfies the llmx screener seam
+var _ llmx.Screener = (*Client)(nil)
+
+// byteTypes maps the mime types Model Armor can screen to its byte item types
+var byteTypes = map[string]modelarmorpb.ByteDataItem_ByteItemType{
+	llmx.MIMETypePDF:  modelarmorpb.ByteDataItem_PDF,
+	llmx.MIMETypeDOCX: modelarmorpb.ByteDataItem_WORD_DOCUMENT,
+	llmx.MIMETypeXLSX: modelarmorpb.ByteDataItem_EXCEL_DOCUMENT,
+	llmx.MIMETypePPTX: modelarmorpb.ByteDataItem_POWERPOINT_DOCUMENT,
+	llmx.MIMETypeText: modelarmorpb.ByteDataItem_TXT,
+	llmx.MIMETypeCSV:  modelarmorpb.ByteDataItem_CSV,
+}
 
 // New builds a client for the template, calling its region with application default credentials
 func New(ctx context.Context, template string) (*Client, error) {
@@ -74,21 +82,6 @@ func NewScreener(ctx context.Context, template string) (llmx.Screener, error) {
 	return client, nil
 }
 
-// NewTextScreener builds a client for the template when one is configured, an empty template leaves screening off
-func NewTextScreener(ctx context.Context, template string) (llmx.TextScreener, error) {
-	if template == "" {
-		return nil, nil
-	}
-
-	// a failed build returns a nil interface rather than a typed nil client
-	client, err := New(ctx, template)
-	if err != nil {
-		return nil, err
-	}
-
-	return client, nil
-}
-
 // Template returns the template the client screens against
 func (c *Client) Template() string {
 	return c.template
@@ -99,18 +92,13 @@ func (c *Client) Close() error {
 	return c.api.Close()
 }
 
-// Screen submits the pdf to Model Armor and reports which filters matched, skipped, or only need reporting
-func (c *Client) Screen(ctx context.Context, pdf []byte) (llmx.Verdict, error) {
-	return c.sanitize(ctx, pdfItem(pdf))
-}
+// Screen submits the part to Model Armor and reports which filters matched, skipped, or only need reporting
+func (c *Client) Screen(ctx context.Context, part llmx.Part) (llmx.Verdict, error) {
+	item, err := dataItem(part)
+	if err != nil {
+		return llmx.Verdict{}, err
+	}
 
-// ScreenText submits prompt text to Model Armor and reports which filters matched, skipped, or only need reporting
-func (c *Client) ScreenText(ctx context.Context, text string) (llmx.Verdict, error) {
-	return c.sanitize(ctx, textItem(text))
-}
-
-// sanitize screens one data item as a user prompt against the client's template
-func (c *Client) sanitize(ctx context.Context, item *modelarmorpb.DataItem) (llmx.Verdict, error) {
 	resp, err := c.api.SanitizeUserPrompt(ctx, &modelarmorpb.SanitizeUserPromptRequest{
 		Name:           c.template,
 		UserPromptData: item,
@@ -122,18 +110,43 @@ func (c *Client) sanitize(ctx context.Context, item *modelarmorpb.DataItem) (llm
 	return verdictFrom(resp.GetSanitizationResult())
 }
 
-// pdfItem wraps pdf bytes as a Model Armor data item
-func pdfItem(pdf []byte) *modelarmorpb.DataItem {
-	return &modelarmorpb.DataItem{
-		DataItem: &modelarmorpb.DataItem_ByteItem{
-			ByteItem: &modelarmorpb.ByteDataItem{ByteDataType: modelarmorpb.ByteDataItem_PDF, ByteData: pdf},
-		},
+// dataItem converts a part to the Model Armor data item that screens it, text as text and bytes by their mime type
+func dataItem(part llmx.Part) (*modelarmorpb.DataItem, error) {
+	switch part.Kind {
+	case llmx.PartText:
+		return &modelarmorpb.DataItem{DataItem: &modelarmorpb.DataItem_Text{Text: part.Text}}, nil
+	case llmx.PartBytes:
+		itemType, err := byteType(part.MIMEType)
+		if err != nil {
+			return nil, err
+		}
+
+		return &modelarmorpb.DataItem{
+			DataItem: &modelarmorpb.DataItem_ByteItem{
+				ByteItem: &modelarmorpb.ByteDataItem{ByteDataType: itemType, ByteData: part.Data},
+			},
+		}, nil
+	default:
+		return nil, fmt.Errorf("%w: modelarmor screens text and bytes parts", llmx.ErrUnsupportedPart)
 	}
 }
 
-// textItem wraps prompt text as a Model Armor data item
-func textItem(text string) *modelarmorpb.DataItem {
-	return &modelarmorpb.DataItem{DataItem: &modelarmorpb.DataItem_Text{Text: text}}
+// byteType returns the Model Armor byte item type for a mime type, ignoring parameters such as charset
+func byteType(mimeType string) (modelarmorpb.ByteDataItem_ByteItemType, error) {
+	mediaType, _, err := mime.ParseMediaType(mimeType)
+	if err != nil {
+		return modelarmorpb.ByteDataItem_BYTE_ITEM_TYPE_UNSPECIFIED, fmt.Errorf("%w: mime type %q", llmx.ErrUnsupportedPart, mimeType)
+	}
+
+	if t, ok := byteTypes[mediaType]; ok {
+		return t, nil
+	}
+
+	if strings.HasPrefix(mediaType, llmx.MIMETypeImagePrefix) {
+		return modelarmorpb.ByteDataItem_IMAGE, nil
+	}
+
+	return modelarmorpb.ByteDataItem_BYTE_ITEM_TYPE_UNSPECIFIED, fmt.Errorf("%w: mime type %q", llmx.ErrUnsupportedPart, mimeType)
 }
 
 // templateLocation validates a template resource name and returns the region it lives in

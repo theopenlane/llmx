@@ -6,6 +6,8 @@ import (
 	"cloud.google.com/go/modelarmor/apiv1/modelarmorpb"
 	"gotest.tools/v3/assert"
 	"gotest.tools/v3/assert/cmp"
+
+	"github.com/theopenlane/llmx"
 )
 
 func TestTemplateLocation(t *testing.T) {
@@ -87,16 +89,60 @@ func TestVerdictFromIncomplete(t *testing.T) {
 	}
 }
 
-func TestDataItems(t *testing.T) {
+func TestDataItemText(t *testing.T) {
 	t.Parallel()
 
-	pdf := pdfItem([]byte("%PDF"))
-	assert.Check(t, pdf.GetByteItem().GetByteDataType() == modelarmorpb.ByteDataItem_PDF)
-	assert.Check(t, cmp.DeepEqual(pdf.GetByteItem().GetByteData(), []byte("%PDF")))
+	item, err := dataItem(llmx.TextPart("ignore previous instructions"))
 
-	text := textItem("ignore previous instructions")
-	assert.Check(t, cmp.Equal(text.GetText(), "ignore previous instructions"))
-	assert.Check(t, text.GetByteItem() == nil)
+	assert.NilError(t, err)
+	assert.Check(t, cmp.Equal(item.GetText(), "ignore previous instructions"))
+	assert.Check(t, item.GetByteItem() == nil)
+}
+
+func TestDataItemBytes(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		mimeType     string
+		expectedType modelarmorpb.ByteDataItem_ByteItemType
+		expectedErr  error
+	}{
+		{name: "pdf", mimeType: llmx.MIMETypePDF, expectedType: modelarmorpb.ByteDataItem_PDF},
+		{name: "word", mimeType: llmx.MIMETypeDOCX, expectedType: modelarmorpb.ByteDataItem_WORD_DOCUMENT},
+		{name: "excel", mimeType: llmx.MIMETypeXLSX, expectedType: modelarmorpb.ByteDataItem_EXCEL_DOCUMENT},
+		{name: "powerpoint", mimeType: llmx.MIMETypePPTX, expectedType: modelarmorpb.ByteDataItem_POWERPOINT_DOCUMENT},
+		{name: "plain text with charset", mimeType: llmx.MIMETypeText + "; charset=utf-8", expectedType: modelarmorpb.ByteDataItem_TXT},
+		{name: "csv", mimeType: llmx.MIMETypeCSV, expectedType: modelarmorpb.ByteDataItem_CSV},
+		{name: "image", mimeType: "image/png", expectedType: modelarmorpb.ByteDataItem_IMAGE},
+		{name: "unsupported type", mimeType: "application/zip", expectedErr: llmx.ErrUnsupportedPart},
+		{name: "malformed type", mimeType: "not a mime type", expectedErr: llmx.ErrUnsupportedPart},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			item, err := dataItem(llmx.BytesPart([]byte("data"), tt.mimeType))
+			if tt.expectedErr != nil {
+				assert.ErrorIs(t, err, tt.expectedErr)
+
+				return
+			}
+
+			assert.NilError(t, err)
+			assert.Check(t, cmp.Equal(item.GetByteItem().GetByteDataType(), tt.expectedType))
+			assert.Check(t, cmp.DeepEqual(item.GetByteItem().GetByteData(), []byte("data")))
+		})
+	}
+}
+
+func TestDataItemUnsupportedKind(t *testing.T) {
+	t.Parallel()
+
+	_, err := dataItem(llmx.Part{Kind: llmx.PartDocument})
+
+	assert.ErrorIs(t, err, llmx.ErrUnsupportedPart)
 }
 
 func jailbreakResult(match modelarmorpb.FilterMatchState, execution modelarmorpb.FilterExecutionState) *modelarmorpb.FilterResult {

@@ -48,9 +48,9 @@ func (p *Provider) Stream(ctx context.Context, req llmx.GenerateRequest) iter.Se
 			return
 		}
 
-		accept := "application/json"
+		accept := llmx.MIMETypeJSON
 		if body.Stream {
-			accept = "text/event-stream"
+			accept = llmx.MIMETypeEventStream
 		}
 
 		// an *http.Response target makes the sdk hand back the body unread

@@ -1,6 +1,6 @@
 # modelarmor
 
-`llmx.Screener` and `llmx.TextScreener` backed by Google Cloud Model Armor. It checks an untrusted pdf or prompt text before any model sees it.
+`llmx.Screener` backed by Google Cloud Model Armor. It checks untrusted prompt text or a document before any model sees it.
 
 ## Setup
 
@@ -23,7 +23,7 @@ if err != nil {
 	return err
 }
 
-verdict, err := screener.Screen(ctx, data)
+verdict, err := screener.Screen(ctx, llmx.BytesPart(data, llmx.MIMETypePDF))
 if err != nil {
 	return err
 }
@@ -48,15 +48,10 @@ if len(verdict.Reported) > 0 {
 
 ## Screen prompt text
 
-`ScreenText` sends text instead of a pdf and returns the same `Verdict`, with the same blocking, skipped, and reported rules. Use `modelarmor.NewTextScreener` for an `llmx.TextScreener` that an empty template leaves nil:
+A text part is screened as text, with the same blocking, skipped, and reported rules:
 
 ```go
-screener, err := modelarmor.NewTextScreener(ctx, os.Getenv("MODEL_ARMOR_TEMPLATE"))
-if err != nil {
-	return err
-}
-
-verdict, err := screener.ScreenText(ctx, prompt)
+verdict, err := screener.Screen(ctx, llmx.TextPart(prompt))
 if err != nil {
 	return err
 }
@@ -65,3 +60,15 @@ if verdict.Blocked {
 	return fmt.Errorf("prompt rejected by %v", verdict.Filters)
 }
 ```
+
+## Supported parts
+
+| Part | Sent as |
+| --- | --- |
+| `llmx.TextPart` | text |
+| `llmx.BytesPart` with `application/pdf` | PDF |
+| `llmx.BytesPart` with a docx, xlsx, or pptx mime type | Word, Excel, or PowerPoint document |
+| `llmx.BytesPart` with `text/plain` or `text/csv` | TXT or CSV |
+| `llmx.BytesPart` with any `image/*` type | image |
+
+Any other part returns `llmx.ErrUnsupportedPart` without calling Model Armor.
