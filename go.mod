@@ -5,8 +5,10 @@ go 1.27.4
 tool github.com/go-task/task/v3/cmd/task
 
 require (
+	cloud.google.com/go/aiplatform v1.127.0
 	cloud.google.com/go/modelarmor v1.6.0
 	github.com/cloudflare/cloudflare-go/v7 v7.16.0
+	github.com/samber/lo v1.53.0
 	github.com/theopenlane/logx v0.1.1
 	google.golang.org/api v0.317.0
 	google.golang.org/genai v1.81.0
@@ -27,6 +29,7 @@ require (
 	cloud.google.com/go/auth/oauth2adapt v0.3.1 // indirect
 	cloud.google.com/go/compute/metadata v0.10.0 // indirect
 	cloud.google.com/go/iam v1.15.1 // indirect
+	cloud.google.com/go/longrunning v1.5.0 // indirect
 	cloud.google.com/go/monitoring v1.32.1 // indirect
 	cloud.google.com/go/storage v1.71.1 // indirect
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/metric v0.63.0 // indirect
@@ -109,7 +112,6 @@ require (
 	github.com/rivo/uniseg v0.4.8-0.20261110175422-3a370411ca06 // indirect
 	github.com/rs/zerolog v1.35.1 // indirect
 	github.com/sajari/fuzzy v1.0.0 // indirect
-	github.com/samber/lo v1.53.0 // indirect
 	github.com/spf13/pflag v1.1.0 // indirect
 	github.com/spiffe/go-spiffe/v2 v2.10.0 // indirect
 	github.com/stretchr/objx v0.8.0 // indirect

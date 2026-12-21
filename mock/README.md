@@ -1,6 +1,6 @@
 # mock
 
-In-memory `llmx.Provider` and `llmx.Screener` for tests. Both return what they are configured with and record every call.
+In-memory `llmx.Provider`, `llmx.Screener`, and `llmx.Retriever` for tests. Each returns what it is configured with and records every call.
 
 ## Provider
 
@@ -67,3 +67,17 @@ assert.NilError(t, err)
 assert.Check(t, verdict.Blocked)
 assert.Check(t, len(screener.Screened) == 1)
 ```
+
+## Retriever
+
+```go
+retriever := &mock.Retriever{Passages: []llmx.Passage{{Text: "Enforce MFA in SSO settings", SourceURI: "gs://docs/sso.md"}}}
+
+passages, err := retriever.Retrieve(ctx, llmx.RetrieveRequest{Query: "mfa", TopK: 3})
+
+assert.NilError(t, err)
+assert.Check(t, len(passages) == 1)
+assert.Check(t, retriever.Requests[0].TopK == 3)
+```
+
+Set `Err` to fail every call.

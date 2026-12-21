@@ -1,0 +1,27 @@
+# vertexrag
+
+`llmx.Retriever` backed by a Vertex AI RAG Engine corpus. It finds the passages of the corpus that match a query, so a generation can be grounded in them.
+
+## Setup
+
+The corpus is a full resource name, and the client calls the regional endpoint from it using application default credentials. The caller needs `roles/aiplatform.user` on the corpus's project:
+
+```go
+retriever, err := vertexrag.New(ctx, "projects/<project>/locations/<location>/ragCorpora/<corpus>")
+if err != nil {
+	return err
+}
+defer retriever.Close()
+```
+
+Anything that is not a full corpus resource name returns `ErrCorpusInvalid`.
+
+## Retrieve
+
+```go
+passages, err := retriever.Retrieve(ctx, llmx.RetrieveRequest{Query: "how do I enforce MFA", TopK: 5})
+```
+
+Each `Passage` has its `Text`, the `SourceURI` and `SourceName` of the file it came from, and the RAG Engine `Score` when it reports one. Passages with no text are dropped. `TopK` of 0 keeps the corpus's default. A failed request returns `ErrRetrieveFailed`.
+
+Retrieved passages are content from the corpus, so screen the query with a `Screener` first when it comes from a user.

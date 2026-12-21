@@ -11,11 +11,12 @@ Provider-neutral seams for talking to model backends, plus the clients that impl
 
 | Package | What it does |
 | --- | --- |
-| `llmx` | `Generator`, `Uploader`, `Cacher`, `Provider`, and `Screener` interfaces, their request and result types, and `Generate` |
+| `llmx` | `Generator`, `Uploader`, `Cacher`, `Provider`, `Screener`, and `Retriever` interfaces, their request and result types, and `Generate` |
 | [`llmx/gemini`](gemini/README.md) | `llmx.Provider` backed by Gemini, on the Gemini Developer API or Vertex AI |
 | [`llmx/gemini/modelarmor`](gemini/modelarmor/README.md) | `llmx.Screener` backed by Google Cloud Model Armor |
+| [`llmx/gemini/vertexrag`](gemini/vertexrag/README.md) | `llmx.Retriever` backed by a Vertex AI RAG Engine corpus |
 | [`llmx/cloudflare`](cloudflare/README.md) | `llmx.Generator` backed by Cloudflare Workers AI through its OpenAI compatible endpoint |
-| [`llmx/mock`](mock/README.md) | In-memory provider and screener that record every call, for tests |
+| [`llmx/mock`](mock/README.md) | In-memory provider, screener, and retriever that record every call, for tests |
 
 Each package README has worked examples: setup, generating, streaming, structured output, and handling retries.
 
@@ -29,6 +30,8 @@ Each backend implements only what it supports:
 - `Provider` is all three, for callers like `docextract` that need uploads and caching
 
 `Screener` checks an untrusted part, prompt text or a document, before any provider receives it and returns a `Verdict` of blocking, skipped, and reported filters.
+
+`Retriever` finds the passages of a corpus that match a query, most relevant first, so a generation can be grounded in them. Each `Passage` carries its text, source, and score.
 
 `RetryableStatus` and `ContextDone` are the shared rules every provider's `Classify` follows: 408, 429, and 5xx gateway statuses are transient, and a cancelled or expired context is never retried.
 
