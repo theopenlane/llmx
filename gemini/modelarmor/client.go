@@ -38,8 +38,11 @@ type Client struct {
 	template string
 }
 
-// ensure the client satisfies the llmx screener seam
-var _ llmx.Screener = (*Client)(nil)
+// ensure the client satisfies the llmx screener seams
+var (
+	_ llmx.Screener     = (*Client)(nil)
+	_ llmx.TextScreener = (*Client)(nil)
+)
 
 // New builds a client for the template, calling its region with application default credentials
 func New(ctx context.Context, template string) (*Client, error) {
@@ -71,6 +74,21 @@ func NewScreener(ctx context.Context, template string) (llmx.Screener, error) {
 	return client, nil
 }
 
+// NewTextScreener builds a client for the template when one is configured, an empty template leaves screening off
+func NewTextScreener(ctx context.Context, template string) (llmx.TextScreener, error) {
+	if template == "" {
+		return nil, nil
+	}
+
+	// a failed build returns a nil interface rather than a typed nil client
+	client, err := New(ctx, template)
+	if err != nil {
+		return nil, err
+	}
+
+	return client, nil
+}
+
 // Template returns the template the client screens against
 func (c *Client) Template() string {
 	return c.template
@@ -83,19 +101,39 @@ func (c *Client) Close() error {
 
 // Screen submits the pdf to Model Armor and reports which filters matched, skipped, or only need reporting
 func (c *Client) Screen(ctx context.Context, pdf []byte) (llmx.Verdict, error) {
+	return c.sanitize(ctx, pdfItem(pdf))
+}
+
+// ScreenText submits prompt text to Model Armor and reports which filters matched, skipped, or only need reporting
+func (c *Client) ScreenText(ctx context.Context, text string) (llmx.Verdict, error) {
+	return c.sanitize(ctx, textItem(text))
+}
+
+// sanitize screens one data item as a user prompt against the client's template
+func (c *Client) sanitize(ctx context.Context, item *modelarmorpb.DataItem) (llmx.Verdict, error) {
 	resp, err := c.api.SanitizeUserPrompt(ctx, &modelarmorpb.SanitizeUserPromptRequest{
-		Name: c.template,
-		UserPromptData: &modelarmorpb.DataItem{
-			DataItem: &modelarmorpb.DataItem_ByteItem{
-				ByteItem: &modelarmorpb.ByteDataItem{ByteDataType: modelarmorpb.ByteDataItem_PDF, ByteData: pdf},
-			},
-		},
+		Name:           c.template,
+		UserPromptData: item,
 	})
 	if err != nil {
 		return llmx.Verdict{}, fmt.Errorf("%w: %w", ErrSanitizeFailed, err)
 	}
 
 	return verdictFrom(resp.GetSanitizationResult())
+}
+
+// pdfItem wraps pdf bytes as a Model Armor data item
+func pdfItem(pdf []byte) *modelarmorpb.DataItem {
+	return &modelarmorpb.DataItem{
+		DataItem: &modelarmorpb.DataItem_ByteItem{
+			ByteItem: &modelarmorpb.ByteDataItem{ByteDataType: modelarmorpb.ByteDataItem_PDF, ByteData: pdf},
+		},
+	}
+}
+
+// textItem wraps prompt text as a Model Armor data item
+func textItem(text string) *modelarmorpb.DataItem {
+	return &modelarmorpb.DataItem{DataItem: &modelarmorpb.DataItem_Text{Text: text}}
 }
 
 // templateLocation validates a template resource name and returns the region it lives in

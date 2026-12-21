@@ -1,6 +1,6 @@
 # modelarmor
 
-`llmx.Screener` backed by Google Cloud Model Armor. It checks an untrusted pdf before any model sees it.
+`llmx.Screener` and `llmx.TextScreener` backed by Google Cloud Model Armor. It checks an untrusted pdf or prompt text before any model sees it.
 
 ## Setup
 
@@ -45,3 +45,23 @@ if len(verdict.Reported) > 0 {
 - A blocking filter that did not run is listed in `Skipped` rather than treated as clean
 - Sensitive data matches are only reported, since reports legitimately contain it
 - When Model Armor runs only some filters or none, `Screen` returns `ErrScreenIncomplete` instead of a verdict
+
+## Screen prompt text
+
+`ScreenText` sends text instead of a pdf and returns the same `Verdict`, with the same blocking, skipped, and reported rules. Use `modelarmor.NewTextScreener` for an `llmx.TextScreener` that an empty template leaves nil:
+
+```go
+screener, err := modelarmor.NewTextScreener(ctx, os.Getenv("MODEL_ARMOR_TEMPLATE"))
+if err != nil {
+	return err
+}
+
+verdict, err := screener.ScreenText(ctx, prompt)
+if err != nil {
+	return err
+}
+
+if verdict.Blocked {
+	return fmt.Errorf("prompt rejected by %v", verdict.Filters)
+}
+```

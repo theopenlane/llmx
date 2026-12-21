@@ -28,7 +28,7 @@ Each backend implements only what it supports:
 - `Cacher` holds messages on the provider side so repeated generations do not resend them
 - `Provider` is all three, for callers like `docextract` that need uploads and caching
 
-`Screener` checks an untrusted document before any provider receives it and returns a `Verdict` of blocking, skipped, and reported filters.
+`Screener` checks an untrusted document before any provider receives it and returns a `Verdict` of blocking, skipped, and reported filters. `TextScreener` does the same for prompt text.
 
 `RetryableStatus` and `ContextDone` are the shared rules every provider's `Classify` follows: 408, 429, and 5xx gateway statuses are transient, and a cancelled or expired context is never retried.
 

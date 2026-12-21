@@ -58,3 +58,5 @@ assert.NilError(t, err)
 assert.Check(t, verdict.Blocked)
 assert.Check(t, len(screener.Screened) == 1)
 ```
+
+`ScreenText` returns the same verdict and records each text in `ScreenedText`.

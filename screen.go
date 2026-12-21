@@ -8,6 +8,12 @@ type Screener interface {
 	Screen(ctx context.Context, pdf []byte) (Verdict, error)
 }
 
+// TextScreener checks untrusted prompt text before any provider receives it
+type TextScreener interface {
+	// ScreenText reports which filters matched the text
+	ScreenText(ctx context.Context, text string) (Verdict, error)
+}
+
 // Verdict is the outcome of screening one document
 type Verdict struct {
 	// Blocked is true when a filter that must stop the upload matched
