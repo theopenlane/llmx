@@ -12,16 +12,11 @@ import (
 
 const testCorpus = "projects/p/locations/us-central1/ragCorpora/123"
 
-func TestCorpusParent(t *testing.T) {
+func TestNewInvalidCorpus(t *testing.T) {
 	t.Parallel()
 
-	parent, location, err := corpusParent(testCorpus)
-	assert.NilError(t, err)
-	assert.Check(t, is.Equal(parent, "projects/p/locations/us-central1"))
-	assert.Check(t, is.Equal(location, "us-central1"))
-
-	for _, corpus := range []string{"", "123", "projects/p/locations/us-central1/ragCorpora/", "projects/p/locations/us-central1/templates/123", "projects/p/regions/us-central1/ragCorpora/123"} {
-		_, _, err := corpusParent(corpus)
+	for _, corpus := range []string{"", "123", "projects/p/locations/us-central1/ragCorpora/", "projects/p/locations/us-central1/templates/123"} {
+		_, err := New(t.Context(), corpus)
 		assert.Check(t, is.ErrorIs(err, ErrCorpusInvalid), corpus)
 	}
 }

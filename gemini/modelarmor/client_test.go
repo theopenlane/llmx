@@ -10,36 +10,12 @@ import (
 	"github.com/theopenlane/llmx"
 )
 
-func TestTemplateLocation(t *testing.T) {
+func TestNewInvalidTemplate(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name             string
-		template         string
-		expectedLocation string
-		expectedErr      error
-	}{
-		{name: "full resource name", template: "projects/p/locations/us-central1/templates/t", expectedLocation: "us-central1"},
-		{name: "empty", template: "", expectedErr: ErrTemplateInvalid},
-		{name: "template id only", template: "t", expectedErr: ErrTemplateInvalid},
-		{name: "wrong segment names", template: "projects/p/regions/us-central1/templates/t", expectedErr: ErrTemplateInvalid},
-		{name: "extra segment", template: "projects/p/locations/us-central1/templates/t/versions/1", expectedErr: ErrTemplateInvalid},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			location, err := templateLocation(tt.template)
-			if tt.expectedErr != nil {
-				assert.ErrorIs(t, err, tt.expectedErr)
-
-				return
-			}
-
-			assert.NilError(t, err)
-			assert.Check(t, location == tt.expectedLocation)
-		})
+	for _, template := range []string{"", "t", "projects/p/regions/us-central1/templates/t", "projects/p/locations/us-central1/templates/t/versions/1", "projects/p/locations/us-central1/templates/"} {
+		_, err := New(t.Context(), template)
+		assert.Check(t, cmp.ErrorIs(err, ErrTemplateInvalid), template)
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"gotest.tools/v3/assert"
+	is "gotest.tools/v3/assert/cmp"
 
 	"github.com/theopenlane/llmx"
 )
@@ -27,15 +28,13 @@ func TestBuildRequest(t *testing.T) {
 
 	assert.NilError(t, err)
 	assert.Check(t, body.Stream)
-	assert.Check(t, body.Model == defaultModel)
-	assert.Check(t, body.ResponseFormat == nil)
-	if !assert.Check(t, len(body.Messages) == 3) {
-		return
-	}
-
-	assert.Check(t, body.Messages[0] == chatMessage{Role: roleSystem, Content: "be brief"})
-	assert.Check(t, body.Messages[1] == chatMessage{Role: roleUser, Content: "first\nsecond"})
-	assert.Check(t, body.Messages[2] == chatMessage{Role: roleAssistant, Content: "answer"})
+	assert.Check(t, is.Equal(body.Model, defaultModel))
+	assert.Check(t, is.Nil(body.ResponseFormat))
+	assert.Check(t, is.DeepEqual(body.Messages, []chatMessage{
+		{Role: roleSystem, Content: "be brief"},
+		{Role: roleUser, Content: "first\nsecond"},
+		{Role: roleAssistant, Content: "answer"},
+	}))
 }
 
 func TestBuildRequestOverrides(t *testing.T) {
@@ -45,10 +44,10 @@ func TestBuildRequestOverrides(t *testing.T) {
 	body, err := provider.buildRequest(llmx.GenerateRequest{Model: "@cf/other", Temperature: &temperature, MaxOutputTokens: 10})
 
 	assert.NilError(t, err)
-	assert.Check(t, body.Model == "@cf/other")
-	assert.Check(t, body.Temperature == temperature)
-	assert.Check(t, body.MaxTokens == 10)
-	assert.Check(t, len(body.Messages) == 0)
+	assert.Check(t, is.Equal(body.Model, "@cf/other"))
+	assert.Check(t, is.Equal(body.Temperature, temperature))
+	assert.Check(t, is.Equal(body.MaxTokens, int32(10)))
+	assert.Check(t, is.Len(body.Messages, 0))
 }
 
 func TestBuildRequestSystemOverride(t *testing.T) {
@@ -60,12 +59,10 @@ func TestBuildRequestSystemOverride(t *testing.T) {
 	})
 
 	assert.NilError(t, err)
-
-	if !assert.Check(t, len(body.Messages) == 2) {
-		return
-	}
-
-	assert.Check(t, body.Messages[0] == chatMessage{Role: roleSystem, Content: "summarize"})
+	assert.Check(t, is.DeepEqual(body.Messages, []chatMessage{
+		{Role: roleSystem, Content: "summarize"},
+		{Role: roleUser, Content: "text"},
+	}))
 }
 
 func TestBuildRequestResponseFormat(t *testing.T) {
@@ -90,8 +87,10 @@ func TestBuildRequestResponseFormat(t *testing.T) {
 			body, err := (&Provider{}).buildRequest(tt.req)
 
 			assert.NilError(t, err)
-			assert.Check(t, body.ResponseFormat != nil && body.ResponseFormat.Type == tt.expectedType)
-			assert.Check(t, !body.Stream && body.StreamOptions == nil)
+			assert.Assert(t, body.ResponseFormat != nil)
+			assert.Check(t, is.Equal(body.ResponseFormat.Type, tt.expectedType))
+			assert.Check(t, !body.Stream)
+			assert.Check(t, is.Nil(body.StreamOptions))
 		})
 	}
 }
@@ -101,8 +100,8 @@ func TestResponseChunkReadsWholeCompletion(t *testing.T) {
 
 	chunk := responseChunk(chatChunk{Choices: []chatChoice{{Message: chatMessage{Content: "partial"}, FinishReason: &reason}}})
 
-	assert.Check(t, chunk.Text == "partial")
-	assert.Check(t, chunk.FinishReason == llmx.FinishMaxTokens)
+	assert.Check(t, is.Equal(chunk.Text, "partial"))
+	assert.Check(t, is.Equal(chunk.FinishReason, llmx.FinishMaxTokens))
 }
 
 func TestBuildRequestRejectsUnsupportedInput(t *testing.T) {
@@ -150,7 +149,7 @@ func TestFinishReason(t *testing.T) {
 		t.Run(tt.reason, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Check(t, finishReason(tt.reason) == tt.expected)
+			assert.Check(t, is.Equal(finishReason(tt.reason), tt.expected))
 		})
 	}
 }

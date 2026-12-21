@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/samber/lo"
+	"github.com/theopenlane/utils/jsonx"
 	"google.golang.org/genai"
 
 	"github.com/theopenlane/llmx"
@@ -165,10 +166,8 @@ func requestParts(parts []llmx.Part) ([]*genai.Part, error) {
 func functionCallPart(call llmx.ToolCall) (*genai.Part, error) {
 	var args map[string]any
 
-	if len(call.Arguments) > 0 {
-		if err := json.Unmarshal(call.Arguments, &args); err != nil {
-			return nil, fmt.Errorf("%w: call to %s: %w", llmx.ErrToolPayload, call.Name, err)
-		}
+	if err := jsonx.UnmarshalIfPresent(call.Arguments, &args); err != nil {
+		return nil, fmt.Errorf("%w: call to %s: %w", llmx.ErrToolPayload, call.Name, err)
 	}
 
 	return &genai.Part{
@@ -181,10 +180,8 @@ func functionCallPart(call llmx.ToolCall) (*genai.Part, error) {
 func functionResponsePart(result llmx.ToolResult) (*genai.Part, error) {
 	var content any
 
-	if len(result.Content) > 0 {
-		if err := json.Unmarshal(result.Content, &content); err != nil {
-			return nil, fmt.Errorf("%w: result of %s: %w", llmx.ErrToolPayload, result.Name, err)
-		}
+	if err := jsonx.UnmarshalIfPresent(result.Content, &content); err != nil {
+		return nil, fmt.Errorf("%w: result of %s: %w", llmx.ErrToolPayload, result.Name, err)
 	}
 
 	key := "output"
@@ -203,16 +200,14 @@ func functionTools(tools []llmx.Tool) []*genai.Tool {
 		return nil
 	}
 
-	declarations := make([]*genai.FunctionDeclaration, 0, len(tools))
-
-	for _, tool := range tools {
+	declarations := lo.Map(tools, func(tool llmx.Tool, _ int) *genai.FunctionDeclaration {
 		declaration := &genai.FunctionDeclaration{Name: tool.Name, Description: tool.Description}
 		if len(tool.Parameters) > 0 {
 			declaration.ParametersJsonSchema = tool.Parameters
 		}
 
-		declarations = append(declarations, declaration)
-	}
+		return declaration
+	})
 
 	return []*genai.Tool{{FunctionDeclarations: declarations}}
 }

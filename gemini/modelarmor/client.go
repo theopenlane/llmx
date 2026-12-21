@@ -13,13 +13,12 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/theopenlane/llmx"
+	"github.com/theopenlane/llmx/gemini/internal/resourcename"
 )
 
 const (
-	// templateLocationIndex is where the location sits in projects/x/locations/y/templates/z
-	templateLocationIndex = 3
-	// templateNameParts is how many segments a full template resource name has
-	templateNameParts = 6
+	// templateCollection is the collection a template resource name is in
+	templateCollection = "templates"
 	// modelarmorendpoint is the regional model armor api endpoint
 	modelarmorendpoint = "modelarmor.%s.rep.googleapis.com:443"
 )
@@ -54,9 +53,9 @@ var byteTypes = map[string]modelarmorpb.ByteDataItem_ByteItemType{
 
 // New builds a client for the template, calling its region with application default credentials
 func New(ctx context.Context, template string) (*Client, error) {
-	location, err := templateLocation(template)
-	if err != nil {
-		return nil, err
+	_, location, ok := resourcename.Parse(template, templateCollection)
+	if !ok {
+		return nil, ErrTemplateInvalid
 	}
 
 	api, err := armor.NewClient(ctx, option.WithEndpoint(fmt.Sprintf(modelarmorendpoint, location)))
@@ -147,16 +146,6 @@ func byteType(mimeType string) (modelarmorpb.ByteDataItem_ByteItemType, error) {
 	}
 
 	return modelarmorpb.ByteDataItem_BYTE_ITEM_TYPE_UNSPECIFIED, fmt.Errorf("%w: mime type %q", llmx.ErrUnsupportedPart, mimeType)
-}
-
-// templateLocation validates a template resource name and returns the region it lives in
-func templateLocation(template string) (string, error) {
-	parts := strings.Split(template, "/")
-	if len(parts) != templateNameParts || parts[0] != "projects" || parts[2] != "locations" || parts[4] != "templates" {
-		return "", ErrTemplateInvalid
-	}
-
-	return parts[templateLocationIndex], nil
 }
 
 // verdictFrom reads a sanitization result, failing when Model Armor did not finish screening

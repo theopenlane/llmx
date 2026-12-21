@@ -7,6 +7,7 @@ import (
 
 	"google.golang.org/genai"
 	"gotest.tools/v3/assert"
+	is "gotest.tools/v3/assert/cmp"
 
 	"github.com/theopenlane/llmx"
 )
@@ -47,7 +48,7 @@ func TestRequestParts(t *testing.T) {
 			}
 
 			assert.NilError(t, err)
-			assert.Check(t, len(parts) == tt.expected)
+			assert.Check(t, is.Len(parts, tt.expected))
 		})
 	}
 }
@@ -64,12 +65,10 @@ func TestRequestContents(t *testing.T) {
 	})
 
 	assert.NilError(t, err)
-	if !assert.Check(t, len(contents) == 2) {
-		return
-	}
+	assert.Assert(t, is.Len(contents, 2))
 
-	assert.Check(t, contents[0].Role == genai.RoleUser)
-	assert.Check(t, contents[1].Role == genai.RoleModel)
+	assert.Check(t, is.Equal(contents[0].Role, genai.RoleUser))
+	assert.Check(t, is.Equal(contents[1].Role, genai.RoleModel))
 }
 
 func TestRequestContentsRejectsForeignDocument(t *testing.T) {
@@ -92,15 +91,9 @@ func TestResponseChunk(t *testing.T) {
 		},
 	})
 
-	assert.Check(t, chunk.Text == "ab")
-	assert.Check(t, chunk.FinishReason == llmx.FinishMaxTokens)
-	if !assert.Check(t, chunk.Usage != nil) {
-		return
-	}
-
-	assert.Check(t, chunk.Usage.InputTokens == 10)
-	assert.Check(t, chunk.Usage.CachedInputTokens == 6)
-	assert.Check(t, chunk.Usage.OutputTokens == 7)
+	assert.Check(t, is.Equal(chunk.Text, "ab"))
+	assert.Check(t, is.Equal(chunk.FinishReason, llmx.FinishMaxTokens))
+	assert.Check(t, is.DeepEqual(chunk.Usage, &llmx.Usage{InputTokens: 10, CachedInputTokens: 6, OutputTokens: 7}))
 }
 
 func TestResponseChunkToolCalls(t *testing.T) {
@@ -114,16 +107,11 @@ func TestResponseChunkToolCalls(t *testing.T) {
 		}},
 	})
 
-	assert.Check(t, chunk.Text == "checking")
-	if !assert.Check(t, len(chunk.ToolCalls) == 2) {
-		return
-	}
-
-	assert.Check(t, chunk.ToolCalls[0].ID == "1")
-	assert.Check(t, chunk.ToolCalls[0].Name == "lookup")
-	assert.Check(t, string(chunk.ToolCalls[0].Arguments) == `{"q":"x"}`)
-	assert.Check(t, string(chunk.ToolCalls[0].Signature) == "sig")
-	assert.Check(t, string(chunk.ToolCalls[1].Arguments) == "{}")
+	assert.Check(t, is.Equal(chunk.Text, "checking"))
+	assert.Check(t, is.DeepEqual(chunk.ToolCalls, []llmx.ToolCall{
+		{ID: "1", Name: "lookup", Arguments: json.RawMessage(`{"q":"x"}`), Signature: []byte("sig")},
+		{Name: "list", Arguments: json.RawMessage(`{}`)},
+	}))
 }
 
 func TestToolRoundTrip(t *testing.T) {
@@ -136,15 +124,13 @@ func TestToolRoundTrip(t *testing.T) {
 	})
 
 	assert.NilError(t, err)
-	if !assert.Check(t, len(parts) == 3) {
-		return
-	}
+	assert.Assert(t, is.Len(parts, 3))
 
-	assert.Check(t, parts[0].FunctionCall.Name == "lookup")
-	assert.Check(t, parts[0].FunctionCall.Args["q"] == "x")
-	assert.Check(t, string(parts[0].ThoughtSignature) == "sig")
-	assert.DeepEqual(t, parts[1].FunctionResponse.Response, map[string]any{"output": map[string]any{"found": true}})
-	assert.DeepEqual(t, parts[2].FunctionResponse.Response, map[string]any{"error": "denied"})
+	assert.Check(t, is.Equal(parts[0].FunctionCall.Name, "lookup"))
+	assert.Check(t, is.DeepEqual(parts[0].FunctionCall.Args, map[string]any{"q": "x"}))
+	assert.Check(t, is.DeepEqual(parts[0].ThoughtSignature, []byte("sig")))
+	assert.Check(t, is.DeepEqual(parts[1].FunctionResponse.Response, map[string]any{"output": map[string]any{"found": true}}))
+	assert.Check(t, is.DeepEqual(parts[2].FunctionResponse.Response, map[string]any{"error": "denied"}))
 }
 
 func TestGenerateConfigDeclaresTools(t *testing.T) {
@@ -155,15 +141,15 @@ func TestGenerateConfigDeclaresTools(t *testing.T) {
 		{Name: "list"},
 	}})
 
-	if !assert.Check(t, len(cfg.Tools) == 1 && len(cfg.Tools[0].FunctionDeclarations) == 2) {
-		return
-	}
+	assert.Assert(t, is.Len(cfg.Tools, 1))
+	assert.Assert(t, is.Len(cfg.Tools[0].FunctionDeclarations, 2))
 
 	lookup := cfg.Tools[0].FunctionDeclarations[0]
-	assert.Check(t, lookup.Name == "lookup" && lookup.Description == "find a record")
-	assert.DeepEqual(t, lookup.ParametersJsonSchema, params)
-	assert.Check(t, cfg.Tools[0].FunctionDeclarations[1].ParametersJsonSchema == nil)
-	assert.Check(t, (&Provider{}).generateConfig(llmx.GenerateRequest{}).Tools == nil)
+	assert.Check(t, is.Equal(lookup.Name, "lookup"))
+	assert.Check(t, is.Equal(lookup.Description, "find a record"))
+	assert.Check(t, is.DeepEqual(lookup.ParametersJsonSchema, params))
+	assert.Check(t, is.Nil(cfg.Tools[0].FunctionDeclarations[1].ParametersJsonSchema))
+	assert.Check(t, is.Nil((&Provider{}).generateConfig(llmx.GenerateRequest{}).Tools))
 }
 
 func TestFinishReason(t *testing.T) {
@@ -184,7 +170,7 @@ func TestFinishReason(t *testing.T) {
 		t.Run(string(tt.reason), func(t *testing.T) {
 			t.Parallel()
 
-			assert.Check(t, finishReason(tt.reason) == tt.expected)
+			assert.Check(t, is.Equal(finishReason(tt.reason), tt.expected))
 		})
 	}
 }
@@ -194,10 +180,9 @@ func TestGenerateConfigSendsJSONSchema(t *testing.T) {
 
 	cfg := (&Provider{}).generateConfig(llmx.GenerateRequest{ResponseSchema: schema})
 
-	sent, ok := cfg.ResponseJsonSchema.(json.RawMessage)
-	assert.Check(t, ok && string(sent) == string(schema))
-	assert.Check(t, cfg.ResponseSchema == nil)
-	assert.Check(t, cfg.ResponseMIMEType == "application/json")
+	assert.Check(t, is.DeepEqual(cfg.ResponseJsonSchema, schema))
+	assert.Check(t, is.Nil(cfg.ResponseSchema))
+	assert.Check(t, is.Equal(cfg.ResponseMIMEType, "application/json"))
 }
 
 func TestGenerateConfigSystemInstruction(t *testing.T) {
@@ -221,16 +206,14 @@ func TestGenerateConfigSystemInstruction(t *testing.T) {
 
 			cfg := provider.generateConfig(tt.req)
 			if tt.expected == "" {
-				assert.Check(t, cfg.SystemInstruction == nil)
+				assert.Check(t, is.Nil(cfg.SystemInstruction))
 
 				return
 			}
 
-			if !assert.Check(t, cfg.SystemInstruction != nil && len(cfg.SystemInstruction.Parts) == 1) {
-				return
-			}
-
-			assert.Check(t, cfg.SystemInstruction.Parts[0].Text == tt.expected)
+			assert.Assert(t, cfg.SystemInstruction != nil)
+			assert.Assert(t, is.Len(cfg.SystemInstruction.Parts, 1))
+			assert.Check(t, is.Equal(cfg.SystemInstruction.Parts[0].Text, tt.expected))
 		})
 	}
 }
@@ -238,8 +221,8 @@ func TestGenerateConfigSystemInstruction(t *testing.T) {
 func TestGenerateConfigOmitsMissingSchema(t *testing.T) {
 	cfg := (&Provider{}).generateConfig(llmx.GenerateRequest{})
 
-	assert.Check(t, cfg.ResponseJsonSchema == nil)
-	assert.Check(t, cfg.ResponseMIMEType == "")
+	assert.Check(t, is.Nil(cfg.ResponseJsonSchema))
+	assert.Check(t, is.Equal(cfg.ResponseMIMEType, ""))
 }
 
 func TestGenerateConfigAppliesOverrides(t *testing.T) {
@@ -251,9 +234,9 @@ func TestGenerateConfigAppliesOverrides(t *testing.T) {
 		MaxOutputTokens: 50,
 	})
 
-	assert.Check(t, *cfg.Temperature == temperature)
-	assert.Check(t, cfg.MaxOutputTokens == 50)
-	assert.Check(t, cfg.ResponseMIMEType == "application/json")
+	assert.Check(t, is.DeepEqual(cfg.Temperature, &temperature))
+	assert.Check(t, is.Equal(cfg.MaxOutputTokens, int32(50)))
+	assert.Check(t, is.Equal(cfg.ResponseMIMEType, "application/json"))
 }
 
 func TestGenerateConfigThinkingBudget(t *testing.T) {
@@ -276,13 +259,12 @@ func TestGenerateConfigThinkingBudget(t *testing.T) {
 			cfg := tt.provider.generateConfig(tt.req)
 
 			if tt.expected == nil {
-				assert.Check(t, cfg.ThinkingConfig == nil)
+				assert.Check(t, is.Nil(cfg.ThinkingConfig))
 
 				return
 			}
 
-			assert.Assert(t, cfg.ThinkingConfig != nil)
-			assert.Check(t, *cfg.ThinkingConfig.ThinkingBudget == *tt.expected)
+			assert.Check(t, is.DeepEqual(cfg.ThinkingConfig, &genai.ThinkingConfig{ThinkingBudget: tt.expected}))
 		})
 	}
 }

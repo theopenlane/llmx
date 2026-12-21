@@ -4,22 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	aiplatform "cloud.google.com/go/aiplatform/apiv1"
 	"cloud.google.com/go/aiplatform/apiv1/aiplatformpb"
+	"github.com/samber/lo"
 	"google.golang.org/api/option"
 
 	"github.com/theopenlane/llmx"
+	"github.com/theopenlane/llmx/gemini/internal/resourcename"
 )
 
 const (
-	// corpusNameParts is how many segments a full corpus resource name has
-	corpusNameParts = 6
-	// corpusLocationIndex is where the location sits in projects/x/locations/y/ragCorpora/z
-	corpusLocationIndex = 3
-	// parentParts is how many leading segments make up the corpus's parent location
-	parentParts = 4
+	// corpusCollection is the collection a corpus resource name is in
+	corpusCollection = "ragCorpora"
 	// endpoint is the regional Vertex AI api endpoint
 	endpoint = "%s-aiplatform.googleapis.com:443"
 )
@@ -43,9 +40,9 @@ var _ llmx.Retriever = (*Client)(nil)
 
 // New builds a client for the corpus, calling its region with application default credentials
 func New(ctx context.Context, corpus string) (*Client, error) {
-	parent, location, err := corpusParent(corpus)
-	if err != nil {
-		return nil, err
+	parent, location, ok := resourcename.Parse(corpus, corpusCollection)
+	if !ok {
+		return nil, ErrCorpusInvalid
 	}
 
 	api, err := aiplatform.NewVertexRagClient(ctx, option.WithEndpoint(fmt.Sprintf(endpoint, location)))
@@ -71,16 +68,6 @@ func (c *Client) Close() error {
 	return c.api.Close()
 }
 
-// corpusParent splits a corpus resource name into its parent location and region
-func corpusParent(corpus string) (string, string, error) {
-	parts := strings.Split(corpus, "/")
-	if len(parts) != corpusNameParts || parts[0] != "projects" || parts[2] != "locations" || parts[4] != "ragCorpora" || parts[5] == "" {
-		return "", "", ErrCorpusInvalid
-	}
-
-	return strings.Join(parts[:parentParts], "/"), parts[corpusLocationIndex], nil
-}
-
 // retrieveRequest builds the RAG Engine request for one query
 func retrieveRequest(parent, corpus string, req llmx.RetrieveRequest) *aiplatformpb.RetrieveContextsRequest {
 	query := &aiplatformpb.RagQuery{Query: &aiplatformpb.RagQuery_Text{Text: req.Query}}
@@ -101,16 +88,7 @@ func retrieveRequest(parent, corpus string, req llmx.RetrieveRequest) *aiplatfor
 
 // passages converts the returned contexts, skipping any without text
 func passages(resp *aiplatformpb.RetrieveContextsResponse) []llmx.Passage {
-	contexts := resp.GetContexts().GetContexts()
-	out := make([]llmx.Passage, 0, len(contexts))
-
-	for _, rc := range contexts {
-		if rc.GetText() == "" {
-			continue
-		}
-
-		out = append(out, llmx.Passage{Text: rc.GetText(), SourceURI: rc.GetSourceUri(), SourceName: rc.GetSourceDisplayName(), Score: rc.Score})
-	}
-
-	return out
+	return lo.FilterMap(resp.GetContexts().GetContexts(), func(rc *aiplatformpb.RagContexts_Context, _ int) (llmx.Passage, bool) {
+		return llmx.Passage{Text: rc.GetText(), SourceURI: rc.GetSourceUri(), SourceName: rc.GetSourceDisplayName(), Score: rc.Score}, rc.GetText() != ""
+	})
 }

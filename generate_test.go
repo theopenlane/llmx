@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"gotest.tools/v3/assert"
+	is "gotest.tools/v3/assert/cmp"
 
 	"github.com/theopenlane/llmx"
 	"github.com/theopenlane/llmx/mock"
@@ -24,10 +25,10 @@ func TestGenerateCollectsChunks(t *testing.T) {
 	response, err := llmx.Generate(context.Background(), provider, llmx.GenerateRequest{})
 
 	assert.NilError(t, err)
-	assert.Check(t, response.Text == "hello world")
-	assert.Check(t, response.FinishReason == llmx.FinishMaxTokens)
-	assert.Check(t, response.Usage != nil && response.Usage.InputTokens == 5 && response.Usage.OutputTokens == 2)
-	assert.Check(t, len(provider.Generated) == 1)
+	assert.Check(t, is.Equal(response.Text, "hello world"))
+	assert.Check(t, is.Equal(response.FinishReason, llmx.FinishMaxTokens))
+	assert.Check(t, is.DeepEqual(response.Usage, &llmx.Usage{InputTokens: 5, OutputTokens: 2}))
+	assert.Check(t, is.Len(provider.Generated, 1))
 }
 
 func TestGenerateCollectsToolCalls(t *testing.T) {
@@ -42,10 +43,10 @@ func TestGenerateCollectsToolCalls(t *testing.T) {
 	response, err := llmx.Generate(context.Background(), provider, llmx.GenerateRequest{})
 
 	assert.NilError(t, err)
-	assert.DeepEqual(t, response.ToolCalls, []llmx.ToolCall{lookup, list})
-	assert.DeepEqual(t, response.Message(), llmx.Message{Role: llmx.RoleModel, Parts: []llmx.Part{
+	assert.Check(t, is.DeepEqual(response.ToolCalls, []llmx.ToolCall{lookup, list}))
+	assert.Check(t, is.DeepEqual(response.Message(), llmx.Message{Role: llmx.RoleModel, Parts: []llmx.Part{
 		llmx.TextPart("checking"), llmx.ToolCallPart(lookup), llmx.ToolCallPart(list),
-	}})
+	}}))
 }
 
 func TestMockTurns(t *testing.T) {
@@ -54,14 +55,14 @@ func TestMockTurns(t *testing.T) {
 
 	first, err := llmx.Generate(context.Background(), provider, llmx.GenerateRequest{})
 	assert.NilError(t, err)
-	assert.DeepEqual(t, first.ToolCalls, []llmx.ToolCall{call})
+	assert.Check(t, is.DeepEqual(first.ToolCalls, []llmx.ToolCall{call}))
 
 	second, err := llmx.Generate(context.Background(), provider, llmx.GenerateRequest{
 		Messages: []llmx.Message{first.Message(), llmx.ToolResultMessage(llmx.ToolResult{Name: "lookup", Content: json.RawMessage(`{}`)})},
 	})
 	assert.NilError(t, err)
-	assert.Check(t, second.Text == "done")
-	assert.Check(t, len(provider.Generated) == 2)
+	assert.Check(t, is.Equal(second.Text, "done"))
+	assert.Check(t, is.Len(provider.Generated, 2))
 }
 
 func TestGenerateReturnsStreamError(t *testing.T) {
@@ -70,5 +71,5 @@ func TestGenerateReturnsStreamError(t *testing.T) {
 	response, err := llmx.Generate(context.Background(), provider, llmx.GenerateRequest{})
 
 	assert.ErrorIs(t, err, errStream)
-	assert.Check(t, response.Text == "")
+	assert.Check(t, is.Equal(response.Text, ""))
 }

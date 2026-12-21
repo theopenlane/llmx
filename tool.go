@@ -1,6 +1,10 @@
 package llmx
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/samber/lo"
+)
 
 // Tool is a function the model may call, offered on a GenerateRequest
 type Tool struct {
@@ -48,10 +52,5 @@ func ToolResultPart(result ToolResult) Part {
 
 // ToolResultMessage returns a caller message answering the model's tool calls
 func ToolResultMessage(results ...ToolResult) Message {
-	parts := make([]Part, 0, len(results))
-	for _, result := range results {
-		parts = append(parts, ToolResultPart(result))
-	}
-
-	return Message{Role: RoleUser, Parts: parts}
+	return Message{Role: RoleUser, Parts: lo.Map(results, func(result ToolResult, _ int) Part { return ToolResultPart(result) })}
 }

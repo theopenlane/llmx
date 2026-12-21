@@ -10,6 +10,7 @@ require (
 	github.com/cloudflare/cloudflare-go/v7 v7.16.0
 	github.com/samber/lo v1.53.0
 	github.com/theopenlane/logx v0.1.1
+	github.com/theopenlane/utils v0.7.6
 	google.golang.org/api v0.317.0
 	google.golang.org/genai v1.81.0
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261118221215-c8830f628b3f
@@ -117,7 +118,6 @@ require (
 	github.com/stretchr/objx v0.8.0 // indirect
 	github.com/stretchr/testify v1.12.1 // indirect
 	github.com/theopenlane/echox v0.3.0 // indirect
-	github.com/theopenlane/utils v0.7.3 // indirect
 	github.com/tidwall/gjson v1.14.4 // indirect
 	github.com/tidwall/match v1.1.1 // indirect
 	github.com/tidwall/pretty v1.2.1 // indirect
