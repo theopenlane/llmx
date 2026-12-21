@@ -1,8 +1,11 @@
 package cloudflare
 
 import (
+	"cmp"
 	"encoding/json"
 	"strings"
+
+	"github.com/samber/lo"
 
 	"github.com/theopenlane/llmx"
 )
@@ -83,23 +86,11 @@ func (p *Provider) buildRequest(req llmx.GenerateRequest) (chatRequest, error) {
 	}
 
 	body := chatRequest{
-		Model:         p.model,
+		Model:         cmp.Or(req.Model, p.model),
 		Stream:        true,
 		StreamOptions: &streamOptions{IncludeUsage: true},
-		Temperature:   p.temperature,
-		MaxTokens:     p.maxOutputTokens,
-	}
-
-	if req.Model != "" {
-		body.Model = req.Model
-	}
-
-	if req.Temperature != nil {
-		body.Temperature = *req.Temperature
-	}
-
-	if req.MaxOutputTokens > 0 {
-		body.MaxTokens = req.MaxOutputTokens
+		Temperature:   lo.FromPtrOr(req.Temperature, p.temperature),
+		MaxTokens:     cmp.Or(req.MaxOutputTokens, p.maxOutputTokens),
 	}
 
 	switch {
@@ -118,10 +109,7 @@ func (p *Provider) buildRequest(req llmx.GenerateRequest) (chatRequest, error) {
 		body.StreamOptions = nil
 	}
 
-	system := p.systemInstruction
-	if req.SystemInstruction != "" {
-		system = req.SystemInstruction
-	}
+	system := cmp.Or(req.SystemInstruction, p.systemInstruction)
 
 	if system != "" {
 		body.Messages = append(body.Messages, chatMessage{Role: roleSystem, Content: system})

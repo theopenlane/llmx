@@ -1,6 +1,7 @@
 package gemini
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -157,11 +158,7 @@ func (p *Provider) Classify(err error) llmx.Disposition {
 
 // modelFor returns the requested model, or the provider's when the request names none
 func (p *Provider) modelFor(model string) string {
-	if model != "" {
-		return model
-	}
-
-	return p.model
+	return cmp.Or(model, p.model)
 }
 
 // promptBlocked returns ErrPromptBlocked with the reason when Gemini refused the prompt and sent no candidates

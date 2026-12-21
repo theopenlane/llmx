@@ -1,9 +1,11 @@
 package gemini
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 
+	"github.com/samber/lo"
 	"google.golang.org/genai"
 
 	"github.com/theopenlane/llmx"
@@ -227,25 +229,12 @@ func (p *Provider) systemContent(instruction string) *genai.Content {
 // generateConfig returns the generation configuration, using the named cache when there is one
 func (p *Provider) generateConfig(req llmx.GenerateRequest) *genai.GenerateContentConfig {
 	cfg := &genai.GenerateContentConfig{
-		Temperature:     new(p.temperature),
-		MaxOutputTokens: p.maxOutputTokens,
+		Temperature:     new(lo.FromPtrOr(req.Temperature, p.temperature)),
+		MaxOutputTokens: cmp.Or(req.MaxOutputTokens, p.maxOutputTokens),
 		Tools:           functionTools(req.Tools),
 	}
 
-	if req.Temperature != nil {
-		cfg.Temperature = req.Temperature
-	}
-
-	if req.MaxOutputTokens > 0 {
-		cfg.MaxOutputTokens = req.MaxOutputTokens
-	}
-
-	thinkingBudget := p.thinkingBudget
-	if req.ThinkingBudget != nil {
-		thinkingBudget = req.ThinkingBudget
-	}
-
-	if thinkingBudget != nil {
+	if thinkingBudget := cmp.Or(req.ThinkingBudget, p.thinkingBudget); thinkingBudget != nil {
 		cfg.ThinkingConfig = &genai.ThinkingConfig{ThinkingBudget: thinkingBudget}
 	}
 
