@@ -2,7 +2,6 @@ package vertexrag
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	aiplatform "cloud.google.com/go/aiplatform/apiv1"
@@ -19,13 +18,6 @@ const (
 	corpusCollection = "ragCorpora"
 	// endpoint is the regional Vertex AI api endpoint
 	endpoint = "%s-aiplatform.googleapis.com:443"
-)
-
-var (
-	// ErrCorpusInvalid is returned when the corpus is not a full resource name
-	ErrCorpusInvalid = errors.New("vertexrag: corpus must be projects/<project>/locations/<location>/ragCorpora/<corpus>")
-	// ErrRetrieveFailed is returned when the retrieve request failed
-	ErrRetrieveFailed = errors.New("vertexrag: retrieve request failed")
 )
 
 // Client retrieves passages from one RAG Engine corpus

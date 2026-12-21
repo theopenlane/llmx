@@ -95,6 +95,12 @@ func TestBuildRequestResponseFormat(t *testing.T) {
 	}
 }
 
+func TestBuildRequestAcceptsZeroThinkingBudget(t *testing.T) {
+	_, err := (&Provider{}).buildRequest(llmx.GenerateRequest{ThinkingBudget: new(int32(0))})
+
+	assert.NilError(t, err)
+}
+
 func TestResponseChunkReadsWholeCompletion(t *testing.T) {
 	reason := "length"
 
@@ -118,6 +124,8 @@ func TestBuildRequestRejectsUnsupportedInput(t *testing.T) {
 		{name: "cache", req: llmx.GenerateRequest{Cache: "cached"}, expectedErr: ErrCacheUnsupported},
 		{name: "tools", req: llmx.GenerateRequest{Tools: []llmx.Tool{{Name: "lookup"}}}, expectedErr: llmx.ErrToolsUnsupported},
 		{name: "tool result part", req: llmx.GenerateRequest{Messages: []llmx.Message{llmx.ToolResultMessage(llmx.ToolResult{Name: "lookup"})}}, expectedErr: llmx.ErrUnsupportedPart},
+		{name: "thinking budget", req: llmx.GenerateRequest{ThinkingBudget: new(int32(1024))}, expectedErr: llmx.ErrThinkingUnsupported},
+		{name: "malformed schema", req: llmx.GenerateRequest{ResponseSchema: json.RawMessage(`{`)}, expectedErr: llmx.ErrSchemaInvalid},
 	}
 
 	for _, tt := range tests {
@@ -126,7 +134,7 @@ func TestBuildRequestRejectsUnsupportedInput(t *testing.T) {
 
 			_, err := (&Provider{}).buildRequest(tt.req)
 
-			assert.ErrorIs(t, err, tt.expectedErr)
+			assert.Check(t, is.ErrorIs(err, tt.expectedErr))
 		})
 	}
 }

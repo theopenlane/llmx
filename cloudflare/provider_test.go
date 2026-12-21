@@ -14,7 +14,9 @@ import (
 
 	cf "github.com/cloudflare/cloudflare-go/v7"
 	"github.com/cloudflare/cloudflare-go/v7/option"
+	"github.com/theopenlane/httpsling"
 	"gotest.tools/v3/assert"
+	is "gotest.tools/v3/assert/cmp"
 
 	"github.com/theopenlane/llmx"
 )
@@ -45,8 +47,8 @@ func newTestProvider(t *testing.T, handler http.HandlerFunc) *Provider {
 func TestStream(t *testing.T) {
 	provider := newTestProvider(t, func(w http.ResponseWriter, r *http.Request) {
 		assert.Check(t, strings.HasSuffix(r.URL.Path, "/accounts/acct/ai/v1/chat/completions"))
-		assert.Check(t, r.Header.Get("Authorization") == "Bearer key")
-		assert.Check(t, r.Header.Get("Accept") == "text/event-stream")
+		assert.Check(t, is.Equal(r.Header.Get(httpsling.HeaderAuthorization), httpsling.BearerAuthHeader+"key"))
+		assert.Check(t, is.Equal(r.Header.Get(httpsling.HeaderAccept), llmx.MIMETypeEventStream))
 
 		_, _ = io.WriteString(w, streamBody)
 	})
@@ -56,9 +58,9 @@ func TestStream(t *testing.T) {
 	})
 
 	assert.NilError(t, err)
-	assert.Check(t, response.Text == `{"a":1}`)
-	assert.Check(t, response.FinishReason == llmx.FinishStop)
-	assert.Check(t, response.Usage != nil && response.Usage.InputTokens == 12 && response.Usage.OutputTokens == 3)
+	assert.Check(t, is.Equal(response.Text, `{"a":1}`))
+	assert.Check(t, is.Equal(response.FinishReason, llmx.FinishStop))
+	assert.Check(t, is.DeepEqual(response.Usage, &llmx.Usage{InputTokens: 12, OutputTokens: 3}))
 }
 
 func TestStreamJSONRequestReturnsWholeCompletion(t *testing.T) {
@@ -66,11 +68,12 @@ func TestStreamJSONRequestReturnsWholeCompletion(t *testing.T) {
 		var body chatRequest
 
 		assert.Check(t, json.NewDecoder(r.Body).Decode(&body))
-		assert.Check(t, !body.Stream && body.StreamOptions == nil)
-		assert.Check(t, body.ResponseFormat != nil && body.ResponseFormat.Type == "json_schema")
-		assert.Check(t, r.Header.Get("Accept") == "application/json")
+		assert.Check(t, !body.Stream)
+		assert.Check(t, is.Nil(body.StreamOptions))
+		assert.Check(t, is.Equal(body.ResponseFormat.Type, "json_schema"))
+		assert.Check(t, is.Equal(r.Header.Get(httpsling.HeaderAccept), llmx.MIMETypeJSON))
 
-		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set(httpsling.HeaderContentType, llmx.MIMETypeJSON)
 		_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"{\"a\":1}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":12,"completion_tokens":3}}`)
 	})
 
@@ -85,25 +88,22 @@ func TestStreamJSONRequestReturnsWholeCompletion(t *testing.T) {
 		chunks = append(chunks, chunk)
 	}
 
-	if !assert.Check(t, len(chunks) == 1) {
-		return
-	}
-
-	assert.Check(t, chunks[0].Text == `{"a":1}`)
-	assert.Check(t, chunks[0].FinishReason == llmx.FinishStop)
-	assert.Check(t, chunks[0].Usage != nil && chunks[0].Usage.InputTokens == 12)
+	assert.Assert(t, is.Len(chunks, 1))
+	assert.Check(t, is.Equal(chunks[0].Text, `{"a":1}`))
+	assert.Check(t, is.Equal(chunks[0].FinishReason, llmx.FinishStop))
+	assert.Check(t, is.DeepEqual(chunks[0].Usage, &llmx.Usage{InputTokens: 12, OutputTokens: 3}))
 }
 
 func TestReadCompletionRejectsMalformedBody(t *testing.T) {
 	_, err := readCompletion(strings.NewReader("{not json"))
 
-	assert.ErrorIs(t, err, ErrStreamDecode)
+	assert.Check(t, is.ErrorIs(err, ErrStreamDecode))
 }
 
 func TestStreamAPIError(t *testing.T) {
 	provider := newTestProvider(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Retry-After", "7")
+		w.Header().Set(httpsling.HeaderContentType, llmx.MIMETypeJSON)
+		w.Header().Set(httpsling.HeaderRetryAfter, "7")
 		w.WriteHeader(http.StatusTooManyRequests)
 		_, _ = io.WriteString(w, `{"errors":[{"code":10000,"message":"rate limited"}]}`)
 	})
@@ -111,15 +111,9 @@ func TestStreamAPIError(t *testing.T) {
 	_, err := llmx.Generate(context.Background(), provider, llmx.GenerateRequest{})
 
 	apiErr, ok := errors.AsType[*cf.Error](err)
-	if !assert.Check(t, ok) {
-		return
-	}
-
-	assert.Check(t, apiErr.StatusCode == http.StatusTooManyRequests)
-
-	disposition := provider.Classify(err)
-	assert.Check(t, disposition.Retry && disposition.Throttled)
-	assert.Check(t, disposition.After == 7*time.Second)
+	assert.Assert(t, ok)
+	assert.Check(t, is.Equal(apiErr.StatusCode, http.StatusTooManyRequests))
+	assert.Check(t, is.DeepEqual(provider.Classify(err), llmx.Disposition{Retry: true, Throttled: true, After: 7 * time.Second}))
 }
 
 func TestReadEventsErrors(t *testing.T) {
@@ -146,7 +140,7 @@ func TestReadEventsErrors(t *testing.T) {
 				err = streamErr
 			}
 
-			assert.ErrorIs(t, err, tt.expectedErr)
+			assert.Check(t, is.ErrorIs(err, tt.expectedErr))
 		})
 	}
 }
@@ -170,7 +164,7 @@ func TestReadEventsStopsWhenCallerBreaks(t *testing.T) {
 		break
 	}
 
-	assert.Check(t, seen == 1)
+	assert.Check(t, is.Equal(seen, 1))
 }
 
 func TestClassify(t *testing.T) {
@@ -188,6 +182,10 @@ func TestClassify(t *testing.T) {
 		{name: "request timeout", err: apiError(http.StatusRequestTimeout), expectedRetry: true},
 		{name: "bad request", err: apiError(http.StatusBadRequest)},
 		{name: "unsupported document", err: ErrDocumentsUnsupported},
+		{name: "unsupported cache", err: ErrCacheUnsupported},
+		{name: "unsupported tools", err: llmx.ErrToolsUnsupported},
+		{name: "unsupported thinking", err: llmx.ErrThinkingUnsupported},
+		{name: "invalid schema", err: fmt.Errorf("build: %w", llmx.ErrSchemaInvalid)},
 		{name: "malformed stream", err: ErrStreamDecode},
 		{name: "truncated stream", err: ErrStreamTruncated, expectedRetry: true},
 		{name: "cancelled context", err: context.Canceled},
@@ -201,8 +199,8 @@ func TestClassify(t *testing.T) {
 
 			disposition := (&Provider{}).Classify(tt.err)
 
-			assert.Check(t, disposition.Retry == tt.expectedRetry)
-			assert.Check(t, disposition.Throttled == tt.expectedThrottled)
+			assert.Check(t, is.Equal(disposition.Retry, tt.expectedRetry))
+			assert.Check(t, is.Equal(disposition.Throttled, tt.expectedThrottled))
 		})
 	}
 }
@@ -228,7 +226,7 @@ func TestRetryAfter(t *testing.T) {
 		t.Run(tt.value, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Check(t, retryAfter(&http.Response{Header: http.Header{"Retry-After": []string{tt.value}}}) == tt.expected)
+			assert.Check(t, is.Equal(retryAfter(&http.Response{Header: http.Header{httpsling.HeaderRetryAfter: []string{tt.value}}}), tt.expected))
 		})
 	}
 }
@@ -236,7 +234,8 @@ func TestRetryAfter(t *testing.T) {
 func TestRetryAfterFutureDate(t *testing.T) {
 	at := time.Now().Add(time.Minute).UTC().Format(http.TimeFormat)
 
-	after := retryAfter(&http.Response{Header: http.Header{"Retry-After": []string{at}}})
+	after := retryAfter(&http.Response{Header: http.Header{httpsling.HeaderRetryAfter: []string{at}}})
 
-	assert.Check(t, after > 0 && after <= time.Minute)
+	assert.Check(t, after > 0)
+	assert.Check(t, after <= time.Minute)
 }

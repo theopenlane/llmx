@@ -2,6 +2,7 @@ package gemini
 
 import (
 	"context"
+	"time"
 
 	"google.golang.org/genai"
 )
@@ -13,6 +14,10 @@ const (
 	defaultTemperature = 0.1
 	// defaultMaxOutputTokens caps one response
 	defaultMaxOutputTokens = int32(65536)
+	// defaultMaxInlineBytes is the largest document sent inline on Vertex AI, the request size limit
+	defaultMaxInlineBytes = 20 << 20
+	// defaultFilePollInterval is how often an uploaded file's processing state is checked
+	defaultFilePollInterval = time.Second
 )
 
 // Backend names the API the Gemini client talks to
@@ -21,7 +26,7 @@ type Backend string
 const (
 	// BackendGemini is the Gemini Developer API, authenticated with an api key
 	BackendGemini Backend = "gemini"
-	// BackendVertex is Vertex AI, authenticated with Google Cloud credentials, with the ability to use model armour
+	// BackendVertex is Vertex AI, authenticated with Google Cloud credentials
 	BackendVertex Backend = "vertex"
 )
 
@@ -64,6 +69,8 @@ type Provider struct {
 	maxOutputTokens   int32
 	thinkingBudget    *int32
 	systemInstruction *genai.Content
+	maxInlineBytes    int64
+	filePollInterval  time.Duration
 }
 
 // Option configures a Provider
@@ -115,10 +122,12 @@ func New(ctx context.Context, config Config, opts ...Option) (*Provider, error) 
 	}
 
 	provider := &Provider{
-		backend:         config.Backend.GenAI(),
-		model:           defaultModel,
-		temperature:     defaultTemperature,
-		maxOutputTokens: defaultMaxOutputTokens,
+		backend:          config.Backend.GenAI(),
+		model:            defaultModel,
+		temperature:      defaultTemperature,
+		maxOutputTokens:  defaultMaxOutputTokens,
+		maxInlineBytes:   defaultMaxInlineBytes,
+		filePollInterval: defaultFilePollInterval,
 	}
 
 	for _, opt := range opts {

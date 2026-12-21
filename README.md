@@ -18,7 +18,7 @@ Provider-neutral seams for talking to model backends, plus the clients that impl
 | [`llmx/cloudflare`](cloudflare/README.md) | `llmx.Generator` backed by Cloudflare Workers AI through its OpenAI compatible endpoint |
 | [`llmx/mock`](mock/README.md) | In-memory provider, screener, and retriever that record every call, for tests |
 
-Each package README has worked examples: setup, generating, streaming, structured output, and handling retries.
+The gemini and cloudflare READMEs have worked examples: setup, generating, streaming, structured output, and handling retries. The others cover setup and their one call.
 
 ## Interfaces
 

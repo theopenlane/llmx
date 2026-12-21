@@ -8,14 +8,14 @@ type Screener interface {
 	Screen(ctx context.Context, part Part) (Verdict, error)
 }
 
-// Verdict is the outcome of screening one document
+// Verdict is the outcome of screening one part
 type Verdict struct {
-	// Blocked is true when a filter that must stop the upload matched
+	// Blocked is true when a filter that must stop the part reaching a model matched
 	Blocked bool
-	// Filters names the matched filters that stop the upload
+	// Filters names the matched filters that stop the part
 	Filters []string
-	// Reported names matched filters that do not stop the upload, such as sensitive data the caller handles by policy
+	// Reported names matched filters that do not stop the part, such as sensitive data the caller handles by policy
 	Reported []string
-	// Skipped names blocking filters that did not run, so the caller decides whether an unscreened document is acceptable
+	// Skipped names blocking filters that did not run, so the caller decides whether an unscreened part is acceptable
 	Skipped []string
 }

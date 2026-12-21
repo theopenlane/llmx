@@ -49,27 +49,11 @@ func TestGenerateCollectsToolCalls(t *testing.T) {
 	}}))
 }
 
-func TestMockTurns(t *testing.T) {
-	call := llmx.ToolCall{Name: "lookup"}
-	provider := &mock.Provider{Turns: [][]llmx.Chunk{mock.ToolCallChunks(call)}, Chunks: mock.TextChunks("done")}
-
-	first, err := llmx.Generate(context.Background(), provider, llmx.GenerateRequest{})
-	assert.NilError(t, err)
-	assert.Check(t, is.DeepEqual(first.ToolCalls, []llmx.ToolCall{call}))
-
-	second, err := llmx.Generate(context.Background(), provider, llmx.GenerateRequest{
-		Messages: []llmx.Message{first.Message(), llmx.ToolResultMessage(llmx.ToolResult{Name: "lookup", Content: json.RawMessage(`{}`)})},
-	})
-	assert.NilError(t, err)
-	assert.Check(t, is.Equal(second.Text, "done"))
-	assert.Check(t, is.Len(provider.Generated, 2))
-}
-
 func TestGenerateReturnsStreamError(t *testing.T) {
 	provider := &mock.Provider{Chunks: mock.TextChunks("partial"), StreamErr: errStream}
 
 	response, err := llmx.Generate(context.Background(), provider, llmx.GenerateRequest{})
 
-	assert.ErrorIs(t, err, errStream)
+	assert.Check(t, is.ErrorIs(err, errStream))
 	assert.Check(t, is.Equal(response.Text, ""))
 }

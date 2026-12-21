@@ -11,9 +11,15 @@ screener, err := modelarmor.NewScreener(ctx, os.Getenv("MODEL_ARMOR_TEMPLATE"))
 if err != nil {
 	return err
 }
+
+if screener != nil {
+	defer screener.Close()
+}
 ```
 
-An empty template returns a nil screener, so screening can be left off by config without a separate check. Use `modelarmor.New` instead when a template is required, it returns `ErrTemplateInvalid` for anything that is not `projects/<project>/locations/<location>/templates/<template>`. Call `Close` on the client from `New` when done.
+An empty template returns a nil screener, so screening can be left off by config without a separate check. The screener holds a connection, so `Close` it when done. Use `modelarmor.New` instead when a template is required, it returns `ErrTemplateInvalid` for anything that is not `projects/<project>/locations/<location>/templates/<template>`.
+
+Screening fails closed: unless Model Armor reports that every filter ran, `Screen` returns `ErrScreenIncomplete` rather than a clean verdict.
 
 ## Screen a document
 

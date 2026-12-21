@@ -24,4 +24,4 @@ passages, err := retriever.Retrieve(ctx, llmx.RetrieveRequest{Query: "how do I e
 
 Each `Passage` has its `Text`, the `SourceURI` and `SourceName` of the file it came from, and the RAG Engine `Score` when it reports one. Passages with no text are dropped. `TopK` of 0 keeps the corpus's default. A failed request returns `ErrRetrieveFailed`.
 
-Retrieved passages are content from the corpus, so screen the query with a `Screener` first when it comes from a user.
+Retrieved passages go into the prompt as-is, so only point this at a corpus you trust, or screen each passage with a `Screener` before using it. Screen the query too when it comes from a user.

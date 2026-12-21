@@ -2,8 +2,8 @@ package modelarmor
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"io"
 	"mime"
 	"slices"
 	"strings"
@@ -23,23 +23,20 @@ const (
 	modelarmorendpoint = "modelarmor.%s.rep.googleapis.com:443"
 )
 
-var (
-	// ErrTemplateInvalid is returned when the template is not a full resource name
-	ErrTemplateInvalid = errors.New("modelarmor: template must be projects/<project>/locations/<location>/templates/<template>")
-	// ErrSanitizeFailed is returned when the sanitize request itself failed
-	ErrSanitizeFailed = errors.New("modelarmor: sanitize request failed")
-	// ErrScreenIncomplete is returned when Model Armor ran only some filters or none, so the document is not screened
-	ErrScreenIncomplete = errors.New("modelarmor: screening did not complete")
-)
-
-// Client screens documents against one Model Armor template
+// Client screens parts against one Model Armor template
 type Client struct {
 	api      *armor.Client
 	template string
 }
 
-// ensure the client satisfies the llmx screener seam
-var _ llmx.Screener = (*Client)(nil)
+// Screener is an llmx.Screener that holds a connection the caller closes when done
+type Screener interface {
+	llmx.Screener
+	io.Closer
+}
+
+// ensure the client satisfies the closable screener seam
+var _ Screener = (*Client)(nil)
 
 // byteTypes maps the mime types Model Armor can screen to its byte item types
 var byteTypes = map[string]modelarmorpb.ByteDataItem_ByteItemType{
@@ -66,8 +63,8 @@ func New(ctx context.Context, template string) (*Client, error) {
 	return &Client{api: api, template: template}, nil
 }
 
-// NewScreener builds a client for the template when one is configured, an empty template leaves screening off
-func NewScreener(ctx context.Context, template string) (llmx.Screener, error) {
+// NewScreener builds a client for the template when one is configured, an empty template returns a nil Screener
+func NewScreener(ctx context.Context, template string) (Screener, error) {
 	if template == "" {
 		return nil, nil
 	}
@@ -148,10 +145,9 @@ func byteType(mimeType string) (modelarmorpb.ByteDataItem_ByteItemType, error) {
 	return modelarmorpb.ByteDataItem_BYTE_ITEM_TYPE_UNSPECIFIED, fmt.Errorf("%w: mime type %q", llmx.ErrUnsupportedPart, mimeType)
 }
 
-// verdictFrom reads a sanitization result, failing when Model Armor did not finish screening
+// verdictFrom reads a sanitization result, failing closed unless Model Armor reports a successful run
 func verdictFrom(result *modelarmorpb.SanitizationResult) (llmx.Verdict, error) {
-	switch invocation := result.GetInvocationResult(); invocation {
-	case modelarmorpb.InvocationResult_PARTIAL, modelarmorpb.InvocationResult_FAILURE:
+	if invocation := result.GetInvocationResult(); invocation != modelarmorpb.InvocationResult_SUCCESS {
 		return llmx.Verdict{}, fmt.Errorf("%w: %s", ErrScreenIncomplete, invocation)
 	}
 
@@ -188,7 +184,7 @@ func blockingMatch(filter *modelarmorpb.FilterResult) bool {
 	}, modelarmorpb.FilterMatchState_MATCH_FOUND)
 }
 
-// blockingSkipped reports whether a filter that would block the document did not run
+// blockingSkipped reports whether a filter that would block the part did not run
 func blockingSkipped(filter *modelarmorpb.FilterResult) bool {
 	return slices.Contains([]modelarmorpb.FilterExecutionState{
 		filter.GetPiAndJailbreakFilterResult().GetExecutionState(),

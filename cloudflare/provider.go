@@ -15,6 +15,7 @@ import (
 
 	cf "github.com/cloudflare/cloudflare-go/v7"
 	"github.com/cloudflare/cloudflare-go/v7/option"
+	"github.com/theopenlane/httpsling"
 
 	"github.com/theopenlane/llmx"
 )
@@ -55,7 +56,7 @@ func (p *Provider) Stream(ctx context.Context, req llmx.GenerateRequest) iter.Se
 
 		// an *http.Response target makes the sdk hand back the body unread
 		var resp *http.Response
-		if err := p.client.Post(ctx, p.completionsPath(), encoded, &resp, option.WithHeader("Accept", accept)); err != nil {
+		if err := p.client.Post(ctx, p.completionsPath(), encoded, &resp, option.WithHeader(httpsling.HeaderAccept, accept)); err != nil {
 			yield(llmx.Chunk{}, err)
 
 			return
@@ -89,8 +90,7 @@ func readCompletion(r io.Reader) (llmx.Chunk, error) {
 
 // Classify reports whether an error warrants another attempt, retrying transport failures with no api error
 func (p *Provider) Classify(err error) llmx.Disposition {
-	if llmx.ContextDone(err) || errors.Is(err, ErrDocumentsUnsupported) || errors.Is(err, ErrCacheUnsupported) ||
-		errors.Is(err, ErrStreamDecode) || errors.Is(err, llmx.ErrUnsupportedPart) || errors.Is(err, llmx.ErrToolsUnsupported) {
+	if llmx.Permanent(err, ErrDocumentsUnsupported, ErrCacheUnsupported, ErrStreamDecode) {
 		return llmx.Disposition{}
 	}
 
@@ -157,7 +157,7 @@ func readEvents(r io.Reader) iter.Seq2[llmx.Chunk, error] {
 
 // retryAfter parses the Retry-After header as seconds or an http date, zero when absent or unreadable
 func retryAfter(resp *http.Response) time.Duration {
-	value := resp.Header.Get("Retry-After")
+	value := resp.Header.Get(httpsling.HeaderRetryAfter)
 	if value == "" {
 		return 0
 	}

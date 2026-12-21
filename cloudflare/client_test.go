@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"gotest.tools/v3/assert"
+	is "gotest.tools/v3/assert/cmp"
 )
 
 func TestNew(t *testing.T) {
@@ -29,13 +30,13 @@ func TestNew(t *testing.T) {
 
 			provider, err := New(tt.config, tt.opts...)
 			if tt.expectedErr != nil {
-				assert.ErrorIs(t, err, tt.expectedErr)
+				assert.Check(t, is.ErrorIs(err, tt.expectedErr))
 
 				return
 			}
 
 			assert.NilError(t, err)
-			assert.Check(t, provider.Model() == tt.expectedModel)
+			assert.Check(t, is.Equal(provider.Model(), tt.expectedModel))
 		})
 	}
 }
@@ -44,6 +45,6 @@ func TestNewAppliesSystemInstruction(t *testing.T) {
 	provider, err := New(Config{AccountID: "acct", APIKey: "key"}, WithSystemInstruction("be brief"))
 
 	assert.NilError(t, err)
-	assert.Check(t, provider.systemInstruction == "be brief")
-	assert.Check(t, provider.completionsPath() == "accounts/acct/ai/v1/chat/completions")
+	assert.Check(t, is.Equal(provider.systemInstruction, "be brief"))
+	assert.Check(t, is.Equal(provider.completionsPath(), "accounts/acct/ai/v1/chat/completions"))
 }

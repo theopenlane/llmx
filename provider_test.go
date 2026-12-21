@@ -1,9 +1,11 @@
 package llmx_test
 
 import (
+	"encoding/json"
 	"testing"
 
 	"gotest.tools/v3/assert"
+	is "gotest.tools/v3/assert/cmp"
 
 	"github.com/theopenlane/llmx"
 )
@@ -26,7 +28,44 @@ func TestPartConstructors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Check(t, tt.part.Kind == tt.expected)
+			assert.Check(t, is.Equal(tt.part.Kind, tt.expected))
 		})
 	}
+}
+
+func TestGenerateRequestValidate(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		req  llmx.GenerateRequest
+		want error
+	}{
+		{name: "empty", req: llmx.GenerateRequest{}},
+		{name: "valid schema and tools", req: llmx.GenerateRequest{ResponseSchema: json.RawMessage(`{"type":"object"}`), Tools: []llmx.Tool{{Name: "lookup", Parameters: json.RawMessage(`{}`)}, {Name: "list"}}}},
+		{name: "malformed schema", req: llmx.GenerateRequest{ResponseSchema: json.RawMessage(`{`)}, want: llmx.ErrSchemaInvalid},
+		{name: "malformed tool parameters", req: llmx.GenerateRequest{Tools: []llmx.Tool{{Name: "lookup", Parameters: json.RawMessage(`{`)}}}, want: llmx.ErrSchemaInvalid},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := tt.req.Validate()
+			if tt.want == nil {
+				assert.NilError(t, err)
+
+				return
+			}
+
+			assert.Check(t, is.ErrorIs(err, tt.want))
+		})
+	}
+}
+
+func TestCacheRequestValidate(t *testing.T) {
+	t.Parallel()
+
+	assert.NilError(t, llmx.CacheRequest{Tools: []llmx.Tool{{Name: "lookup", Parameters: json.RawMessage(`{}`)}}}.Validate())
+	assert.Check(t, is.ErrorIs(llmx.CacheRequest{Tools: []llmx.Tool{{Name: "lookup", Parameters: json.RawMessage(`[`)}}}.Validate(), llmx.ErrSchemaInvalid))
 }

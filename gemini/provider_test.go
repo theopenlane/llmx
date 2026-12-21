@@ -2,20 +2,98 @@ package gemini
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/theopenlane/httpsling"
 	"google.golang.org/genai"
 	"google.golang.org/genproto/googleapis/rpc/code"
 	"gotest.tools/v3/assert"
+	is "gotest.tools/v3/assert/cmp"
 
 	"github.com/theopenlane/llmx"
 )
 
 var errTransport = errors.New("connection reset")
+
+type fakeGemini struct {
+	mu         sync.Mutex
+	fileStates []string
+	missing    bool
+	calls      map[string]int
+	lastBody   string
+}
+
+func (f *fakeGemini) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.calls == nil {
+		f.calls = map[string]int{}
+	}
+
+	f.calls[r.Method+" "+r.URL.Path]++
+
+	body, _ := io.ReadAll(r.Body)
+	f.lastBody = string(body)
+
+	w.Header().Set(httpsling.HeaderContentType, llmx.MIMETypeJSON)
+
+	switch {
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1beta/files/"):
+		state := string(genai.FileStateActive)
+		if len(f.fileStates) > 0 {
+			state, f.fileStates = f.fileStates[0], f.fileStates[1:]
+		}
+
+		_, _ = fmt.Fprintf(w, `{"name":"files/abc","state":%q,"uri":"https://example.com/files/abc","mimeType":"application/pdf"}`, state)
+	case r.Method == http.MethodDelete && f.missing:
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = io.WriteString(w, `{"error":{"code":404,"message":"not found","status":"NOT_FOUND"}}`)
+	case r.Method == http.MethodPost && r.URL.Path == "/v1beta/cachedContents":
+		_, _ = io.WriteString(w, `{"name":"cachedContents/1"}`)
+	default:
+		_, _ = io.WriteString(w, `{}`)
+	}
+}
+
+func (f *fakeGemini) count(call string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.calls[call]
+}
+
+func newFakeProvider(t *testing.T, api *fakeGemini) *Provider {
+	t.Helper()
+
+	server := httptest.NewServer(api)
+	t.Cleanup(server.Close)
+
+	client, err := genai.NewClient(t.Context(), &genai.ClientConfig{
+		APIKey:      "key",
+		Backend:     genai.BackendGeminiAPI,
+		HTTPClient:  server.Client(),
+		HTTPOptions: genai.HTTPOptions{BaseURL: server.URL + "/", APIVersion: "v1beta"},
+	})
+	assert.NilError(t, err)
+
+	return &Provider{
+		client:           client,
+		backend:          genai.BackendGeminiAPI,
+		model:            defaultModel,
+		maxInlineBytes:   defaultMaxInlineBytes,
+		filePollInterval: time.Millisecond,
+	}
+}
 
 func TestClassify(t *testing.T) {
 	t.Parallel()
@@ -108,6 +186,26 @@ func TestClassify(t *testing.T) {
 			err:  llmx.ErrSystemWithCache,
 		},
 		{
+			name: "tools on a cached request are not retried",
+			err:  llmx.ErrToolsWithCache,
+		},
+		{
+			name: "malformed tool payload is not retried",
+			err:  fmt.Errorf("call: %w", llmx.ErrToolPayload),
+		},
+		{
+			name: "malformed schema is not retried",
+			err:  llmx.ErrSchemaInvalid,
+		},
+		{
+			name: "oversized inline document is not retried",
+			err:  ErrDocumentTooLarge,
+		},
+		{
+			name: "failed file processing is not retried",
+			err:  ErrUploadFailed,
+		},
+		{
 			name: "retry info supplies the delay",
 			err: genai.APIError{
 				Status: code.Code_RESOURCE_EXHAUSTED.String(),
@@ -135,12 +233,12 @@ func TestClassify(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			disposition := (&Provider{}).Classify(tt.err)
-
-			assert.Check(t, disposition.Retry == tt.expectedRetry)
-			assert.Check(t, disposition.Throttled == tt.expectedThrottled)
-			assert.Check(t, disposition.After == tt.expectedAfter)
-			assert.Check(t, disposition.CacheMissing == tt.expectedCacheMissing)
+			assert.Check(t, is.DeepEqual((&Provider{}).Classify(tt.err), llmx.Disposition{
+				Retry:        tt.expectedRetry,
+				Throttled:    tt.expectedThrottled,
+				After:        tt.expectedAfter,
+				CacheMissing: tt.expectedCacheMissing,
+			}))
 		})
 	}
 }
@@ -173,7 +271,7 @@ func TestPromptBlocked(t *testing.T) {
 				return
 			}
 
-			assert.ErrorIs(t, err, tt.expected)
+			assert.Check(t, is.ErrorIs(err, tt.expected))
 		})
 	}
 }
@@ -186,19 +284,139 @@ func TestIsNotFound(t *testing.T) {
 	assert.Check(t, !isNotFound(errTransport))
 }
 
-func TestStreamRejectsSystemOverrideOnCache(t *testing.T) {
-	var err error
+func TestStreamRejectsInvalidRequests(t *testing.T) {
+	t.Parallel()
 
-	for _, streamErr := range (&Provider{}).Stream(context.Background(), llmx.GenerateRequest{Cache: "cachedContents/1", SystemInstruction: "summarize"}) {
-		err = streamErr
+	tests := []struct {
+		name string
+		req  llmx.GenerateRequest
+		want error
+	}{
+		{name: "system override on a cache", req: llmx.GenerateRequest{Cache: "cachedContents/1", SystemInstruction: "summarize"}, want: llmx.ErrSystemWithCache},
+		{name: "tools on a cache", req: llmx.GenerateRequest{Cache: "cachedContents/1", Tools: []llmx.Tool{{Name: "lookup"}}}, want: llmx.ErrToolsWithCache},
+		{name: "malformed schema", req: llmx.GenerateRequest{ResponseSchema: json.RawMessage(`{`)}, want: llmx.ErrSchemaInvalid},
 	}
 
-	assert.ErrorIs(t, err, llmx.ErrSystemWithCache)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var err error
+
+			for _, streamErr := range (&Provider{}).Stream(context.Background(), tt.req) {
+				err = streamErr
+			}
+
+			assert.Check(t, is.ErrorIs(err, tt.want))
+		})
+	}
 }
 
 func TestModelFor(t *testing.T) {
 	provider := &Provider{model: defaultModel}
 
-	assert.Check(t, provider.modelFor("") == defaultModel)
-	assert.Check(t, provider.modelFor("gemini-custom") == "gemini-custom")
+	assert.Check(t, is.Equal(provider.modelFor(""), defaultModel))
+	assert.Check(t, is.Equal(provider.modelFor("gemini-custom"), "gemini-custom"))
+}
+
+func TestUploadInlineOnVertex(t *testing.T) {
+	provider := &Provider{backend: genai.BackendVertexAI, maxInlineBytes: 4}
+
+	doc, err := provider.Upload(t.Context(), strings.NewReader("%PDF"), llmx.MIMETypePDF)
+	assert.NilError(t, err)
+
+	inline, ok := doc.(*document)
+	assert.Assert(t, ok)
+	assert.Check(t, is.DeepEqual(inline.part.InlineData, &genai.Blob{Data: []byte("%PDF"), MIMEType: llmx.MIMETypePDF}))
+	assert.Check(t, is.Nil(inline.file))
+
+	_, err = provider.Upload(t.Context(), strings.NewReader("%PDF-1"), llmx.MIMETypePDF)
+	assert.Check(t, is.ErrorIs(err, ErrDocumentTooLarge))
+}
+
+func TestWaitActive(t *testing.T) {
+	tests := []struct {
+		name    string
+		states  []string
+		want    error
+		gets    int
+		deletes int
+	}{
+		{name: "already active", states: nil},
+		{name: "processing then active", states: []string{"PROCESSING", "ACTIVE"}, gets: 2},
+		{name: "processing then failed", states: []string{"FAILED"}, want: ErrUploadFailed, gets: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			api := &fakeGemini{fileStates: tt.states}
+			provider := newFakeProvider(t, api)
+
+			state := genai.FileStateActive
+			if len(tt.states) > 0 {
+				state = genai.FileStateProcessing
+			}
+
+			file, err := provider.waitActive(t.Context(), &genai.File{Name: "files/abc", State: state})
+
+			assert.Check(t, is.Equal(api.count("GET /v1beta/files/abc"), tt.gets))
+
+			if tt.want != nil {
+				assert.Check(t, is.ErrorIs(err, tt.want))
+
+				return
+			}
+
+			assert.NilError(t, err)
+			assert.Check(t, is.Equal(file.State, genai.FileStateActive))
+		})
+	}
+}
+
+func TestWaitActiveStopsOnCancel(t *testing.T) {
+	provider := newFakeProvider(t, &fakeGemini{})
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err := provider.waitActive(ctx, &genai.File{Name: "files/abc", State: genai.FileStateProcessing})
+
+	assert.Check(t, is.ErrorIs(err, context.Canceled))
+}
+
+func TestRelease(t *testing.T) {
+	api := &fakeGemini{}
+	provider := newFakeProvider(t, api)
+
+	(&document{client: provider.client, file: &genai.File{Name: "files/abc"}}).Release(t.Context())
+	(&document{client: provider.client}).Release(t.Context())
+
+	assert.Check(t, is.Equal(api.count("DELETE /v1beta/files/abc"), 1))
+}
+
+func TestCreateCache(t *testing.T) {
+	api := &fakeGemini{}
+	provider := newFakeProvider(t, api)
+
+	name, err := provider.CreateCache(t.Context(), llmx.CacheRequest{
+		Messages: []llmx.Message{llmx.UserMessage(llmx.TextPart("document text"))},
+		Tools:    []llmx.Tool{{Name: "lookup", Parameters: json.RawMessage(`{"type":"object"}`)}},
+	})
+
+	assert.NilError(t, err)
+	assert.Check(t, is.Equal(name, "cachedContents/1"))
+	assert.Check(t, is.Equal(api.count("POST /v1beta/cachedContents"), 1))
+	assert.Check(t, strings.Contains(api.lastBody, `"functionDeclarations"`))
+
+	_, err = provider.CreateCache(t.Context(), llmx.CacheRequest{Tools: []llmx.Tool{{Name: "lookup", Parameters: json.RawMessage(`{`)}}})
+	assert.Check(t, is.ErrorIs(err, llmx.ErrSchemaInvalid))
+}
+
+func TestDeleteCache(t *testing.T) {
+	api := &fakeGemini{missing: true}
+	provider := newFakeProvider(t, api)
+
+	assert.NilError(t, provider.DeleteCache(t.Context(), ""))
+	assert.NilError(t, provider.DeleteCache(t.Context(), "cachedContents/gone"))
+	assert.Check(t, is.Equal(api.count("DELETE /v1beta/cachedContents/gone"), 1))
 }

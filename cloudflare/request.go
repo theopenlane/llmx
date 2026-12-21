@@ -85,6 +85,15 @@ func (p *Provider) buildRequest(req llmx.GenerateRequest) (chatRequest, error) {
 		return chatRequest{}, llmx.ErrToolsUnsupported
 	}
 
+	// a zero budget asks for no thinking, which this provider already gives
+	if lo.FromPtr(req.ThinkingBudget) != 0 {
+		return chatRequest{}, llmx.ErrThinkingUnsupported
+	}
+
+	if err := req.Validate(); err != nil {
+		return chatRequest{}, err
+	}
+
 	body := chatRequest{
 		Model:         cmp.Or(req.Model, p.model),
 		Stream:        true,

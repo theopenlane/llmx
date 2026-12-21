@@ -42,7 +42,7 @@ func TestRequestParts(t *testing.T) {
 
 			parts, err := requestParts(tt.parts)
 			if tt.expectedErr != nil {
-				assert.ErrorIs(t, err, tt.expectedErr)
+				assert.Check(t, is.ErrorIs(err, tt.expectedErr))
 
 				return
 			}
@@ -74,7 +74,7 @@ func TestRequestContents(t *testing.T) {
 func TestRequestContentsRejectsForeignDocument(t *testing.T) {
 	_, err := requestContents([]llmx.Message{llmx.UserMessage(llmx.DocumentPart(&foreignDocument{}))})
 
-	assert.ErrorIs(t, err, ErrForeignDocument)
+	assert.Check(t, is.ErrorIs(err, ErrForeignDocument))
 }
 
 func TestResponseChunk(t *testing.T) {
@@ -182,7 +182,7 @@ func TestGenerateConfigSendsJSONSchema(t *testing.T) {
 
 	assert.Check(t, is.DeepEqual(cfg.ResponseJsonSchema, schema))
 	assert.Check(t, is.Nil(cfg.ResponseSchema))
-	assert.Check(t, is.Equal(cfg.ResponseMIMEType, "application/json"))
+	assert.Check(t, is.Equal(cfg.ResponseMIMEType, llmx.MIMETypeJSON))
 }
 
 func TestGenerateConfigSystemInstruction(t *testing.T) {
@@ -236,7 +236,7 @@ func TestGenerateConfigAppliesOverrides(t *testing.T) {
 
 	assert.Check(t, is.DeepEqual(cfg.Temperature, &temperature))
 	assert.Check(t, is.Equal(cfg.MaxOutputTokens, int32(50)))
-	assert.Check(t, is.Equal(cfg.ResponseMIMEType, "application/json"))
+	assert.Check(t, is.Equal(cfg.ResponseMIMEType, llmx.MIMETypeJSON))
 }
 
 func TestGenerateConfigThinkingBudget(t *testing.T) {

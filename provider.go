@@ -3,6 +3,7 @@ package llmx
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"iter"
 	"time"
@@ -96,6 +97,8 @@ type CacheRequest struct {
 	SystemInstruction string
 	// TTL is how long the cache lives, zero leaves the provider default
 	TTL time.Duration
+	// Tools are stored with the cache, a generation against it may not offer its own
+	Tools []Tool
 }
 
 // GenerateRequest is one generation: what to send the model and what shape to return
@@ -116,10 +119,35 @@ type GenerateRequest struct {
 	Temperature *float32
 	// MaxOutputTokens overrides the provider's response token cap for this request
 	MaxOutputTokens int32
-	// ThinkingBudget overrides the provider's thinking token budget for this request, 0 turns thinking off and -1 lets the model decide
+	// ThinkingBudget overrides the provider's thinking token budget, 0 turns thinking off and -1 lets the model decide, a provider without thinking rejects any other value
 	ThinkingBudget *int32
 	// Tools are the functions the model may call, its response then carries ToolCalls instead of or alongside text
 	Tools []Tool
+}
+
+// Validate checks the request's json schemas, so a malformed one fails once with ErrSchemaInvalid instead of on every retry
+func (r GenerateRequest) Validate() error {
+	if len(r.ResponseSchema) > 0 && !json.Valid(r.ResponseSchema) {
+		return fmt.Errorf("%w: response schema", ErrSchemaInvalid)
+	}
+
+	return validateTools(r.Tools)
+}
+
+// Validate checks the cache's tool schemas, so a malformed one fails with ErrSchemaInvalid before the cache is created
+func (r CacheRequest) Validate() error {
+	return validateTools(r.Tools)
+}
+
+// validateTools checks each tool's parameters schema
+func validateTools(tools []Tool) error {
+	for _, tool := range tools {
+		if len(tool.Parameters) > 0 && !json.Valid(tool.Parameters) {
+			return fmt.Errorf("%w: parameters of %s", ErrSchemaInvalid, tool.Name)
+		}
+	}
+
+	return nil
 }
 
 // FinishReason is why the model stopped generating
