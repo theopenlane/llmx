@@ -25,7 +25,7 @@ const searchResponse = `{"success":true,"errors":[],"messages":[],"result":{"que
 ]}}`
 
 func testConfig(baseURL string) Config {
-	return Config{Credentials: cloudflare.Credentials{AccountID: "acct", APIKey: "key", BaseURL: baseURL}, Instance: "docs"}
+	return Config{AccountID: "acct", APIKey: "key", BaseURL: baseURL, Instance: "docs"}
 }
 
 func TestNew(t *testing.T) {

@@ -38,7 +38,7 @@ func newTestProvider(t *testing.T, handler http.HandlerFunc) *Provider {
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 
-	provider, err := New(Config{Credentials: Credentials{AccountID: "acct", APIKey: "key", BaseURL: server.URL}}, WithClientOptions(option.WithHTTPClient(server.Client())))
+	provider, err := New(Config{AccountID: "acct", APIKey: "key", BaseURL: server.URL}, WithClientOptions(option.WithHTTPClient(server.Client())))
 	assert.NilError(t, err)
 
 	return provider
