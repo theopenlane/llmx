@@ -66,6 +66,8 @@ func TestNewScreenerEmptyTemplate(t *testing.T) {
 }
 
 func TestScreen(t *testing.T) {
+	t.Parallel()
+
 	fake := &fakeArmor{result: &modelarmorpb.SanitizationResult{
 		InvocationResult: modelarmorpb.InvocationResult_SUCCESS,
 		FilterResults: map[string]*modelarmorpb.FilterResult{
@@ -85,6 +87,8 @@ func TestScreen(t *testing.T) {
 }
 
 func TestScreenErrors(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name     string
 		result   *modelarmorpb.SanitizationResult

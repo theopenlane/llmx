@@ -42,5 +42,7 @@ func Conn(t *testing.T, desc *grpc.ServiceDesc, impl any) *grpc.ClientConn {
 		t.Fatalf("grpctest: dial: %v", err)
 	}
 
+	t.Cleanup(func() { _ = conn.Close() })
+
 	return conn
 }

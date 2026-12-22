@@ -16,6 +16,8 @@ import (
 var errMock = errors.New("mock failure")
 
 func TestTurns(t *testing.T) {
+	t.Parallel()
+
 	call := llmx.ToolCall{Name: "lookup"}
 	provider := &mock.Provider{Turns: [][]llmx.Chunk{mock.ToolCallChunks(call)}, Chunks: mock.TextChunks("done")}
 
@@ -32,6 +34,8 @@ func TestTurns(t *testing.T) {
 }
 
 func TestUpload(t *testing.T) {
+	t.Parallel()
+
 	provider := &mock.Provider{}
 
 	doc, err := provider.Upload(t.Context(), strings.NewReader("data"), llmx.MIMETypePDF)
@@ -47,6 +51,8 @@ func TestUpload(t *testing.T) {
 }
 
 func TestCache(t *testing.T) {
+	t.Parallel()
+
 	provider := &mock.Provider{CacheName: "cachedContents/1"}
 
 	name, err := provider.CreateCache(t.Context(), llmx.CacheRequest{Model: "m"})
@@ -59,6 +65,8 @@ func TestCache(t *testing.T) {
 }
 
 func TestStreamError(t *testing.T) {
+	t.Parallel()
+
 	provider := &mock.Provider{Chunks: mock.TextChunks("partial"), StreamErr: errMock}
 
 	response, err := llmx.Generate(t.Context(), provider, llmx.GenerateRequest{})

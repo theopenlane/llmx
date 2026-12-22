@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/theopenlane/httpsling"
 	"google.golang.org/genai"
 	"gotest.tools/v3/assert"
 	is "gotest.tools/v3/assert/cmp"
@@ -182,7 +183,7 @@ func TestGenerateConfigSendsJSONSchema(t *testing.T) {
 
 	assert.Check(t, is.DeepEqual(cfg.ResponseJsonSchema, schema))
 	assert.Check(t, is.Nil(cfg.ResponseSchema))
-	assert.Check(t, is.Equal(cfg.ResponseMIMEType, llmx.MIMETypeJSON))
+	assert.Check(t, is.Equal(cfg.ResponseMIMEType, httpsling.ContentTypeJSON))
 }
 
 func TestGenerateConfigSystemInstruction(t *testing.T) {
@@ -236,7 +237,7 @@ func TestGenerateConfigAppliesOverrides(t *testing.T) {
 
 	assert.Check(t, is.DeepEqual(cfg.Temperature, &temperature))
 	assert.Check(t, is.Equal(cfg.MaxOutputTokens, int32(50)))
-	assert.Check(t, is.Equal(cfg.ResponseMIMEType, llmx.MIMETypeJSON))
+	assert.Check(t, is.Equal(cfg.ResponseMIMEType, httpsling.ContentTypeJSON))
 }
 
 func TestGenerateConfigThinkingBudget(t *testing.T) {

@@ -11,6 +11,8 @@ import (
 )
 
 func TestRetriever(t *testing.T) {
+	t.Parallel()
+
 	retriever := &mock.Retriever{Passages: []llmx.Passage{{Text: "passage"}}}
 
 	passages, err := retriever.Retrieve(t.Context(), llmx.RetrieveRequest{Query: "q", TopK: 2})

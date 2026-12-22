@@ -3,6 +3,7 @@ package vertexrag
 import (
 	"context"
 	"fmt"
+	"io"
 
 	aiplatform "cloud.google.com/go/aiplatform/apiv1"
 	"cloud.google.com/go/aiplatform/apiv1/aiplatformpb"
@@ -27,8 +28,14 @@ type Client struct {
 	parent string
 }
 
-// ensure the client satisfies the llmx retriever seam
-var _ llmx.Retriever = (*Client)(nil)
+// Retriever is an llmx.Retriever that holds a connection the caller closes when done
+type Retriever interface {
+	llmx.Retriever
+	io.Closer
+}
+
+// ensure the client satisfies the closable retriever seam
+var _ Retriever = (*Client)(nil)
 
 // New builds a client for the corpus, calling its region with application default credentials
 func New(ctx context.Context, corpus string) (*Client, error) {

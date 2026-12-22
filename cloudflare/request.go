@@ -154,6 +154,8 @@ func chatMessageFrom(message llmx.Message) (chatMessage, bool, error) {
 			}
 		case llmx.PartBytes:
 			return chatMessage{}, false, ErrDocumentsUnsupported
+		case llmx.PartToolCall, llmx.PartToolResult:
+			return chatMessage{}, false, llmx.ErrToolsUnsupported
 		default:
 			return chatMessage{}, false, llmx.ErrUnsupportedPart
 		}

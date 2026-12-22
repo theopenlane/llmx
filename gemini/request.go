@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/samber/lo"
+	"github.com/theopenlane/httpsling"
 	"github.com/theopenlane/utils/jsonx"
 	"google.golang.org/genai"
 
@@ -234,7 +235,7 @@ func (p *Provider) generateConfig(req llmx.GenerateRequest) *genai.GenerateConte
 	}
 
 	if req.JSON || len(req.ResponseSchema) > 0 {
-		cfg.ResponseMIMEType = llmx.MIMETypeJSON
+		cfg.ResponseMIMEType = httpsling.ContentTypeJSON
 	}
 
 	if len(req.ResponseSchema) > 0 {

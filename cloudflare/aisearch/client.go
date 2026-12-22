@@ -1,8 +1,10 @@
 package aisearch
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"html"
 
 	cf "github.com/cloudflare/cloudflare-go/v7"
 	"github.com/cloudflare/cloudflare-go/v7/ai_search"
@@ -18,16 +20,15 @@ const (
 	defaultNamespace = "default"
 	// titleKey is the metadata key AI Search stores a crawled page's title under
 	titleKey = "title"
+	// cleanupExtraResults are asked for beyond TopK when cleanup is set, to make up for the passages it drops
+	cleanupExtraResults = 5
+	// maxSearchResults is the most results AI Search returns for one search
+	maxSearchResults = 50
 )
 
-// Config configures the AI Search retriever
+// Config configures the AI Search retriever, its api token needs AI Search read access
 type Config struct {
-	// AccountID is the Cloudflare account the instance is in
-	AccountID string `json:"accountid" koanf:"accountid" jsonschema:"description=Cloudflare account ID"`
-	// APIKey is a Cloudflare api token with AI Search read access
-	APIKey string `json:"apikey" koanf:"apikey" jsonschema:"description=Cloudflare API token with AI Search read access" sensitive:"true"`
-	// BaseURL overrides the Cloudflare api endpoint, the public api when empty
-	BaseURL string `json:"baseurl" koanf:"baseurl" jsonschema:"description=Cloudflare API endpoint override"`
+	cloudflare.Config `koanf:",squash"`
 	// Namespace is the AI Search namespace the instance is in, default when empty
 	Namespace string `json:"namespace" koanf:"namespace" jsonschema:"description=AI Search namespace, default when empty"`
 	// Instance is the AI Search instance to search
@@ -36,7 +37,7 @@ type Config struct {
 
 // Provisioned reports whether the config has the minimum required fields to search
 func (c Config) Provisioned() bool {
-	return c.AccountID != "" && c.APIKey != "" && c.Instance != ""
+	return c.Config.Provisioned() && c.Instance != ""
 }
 
 // Client retrieves passages from one AI Search instance
@@ -70,7 +71,7 @@ func New(config Config, opts ...Option) (*Client, error) {
 
 	client := &Client{
 		accountID: config.AccountID,
-		namespace: lo.CoalesceOrEmpty(config.Namespace, defaultNamespace),
+		namespace: cmp.Or(config.Namespace, defaultNamespace),
 		instance:  config.Instance,
 	}
 
@@ -78,8 +79,7 @@ func New(config Config, opts ...Option) (*Client, error) {
 		opt(client)
 	}
 
-	sdkConfig := cloudflare.Config{AccountID: config.AccountID, APIKey: config.APIKey, BaseURL: config.BaseURL}
-	client.api = cf.NewClient(append(sdkConfig.ClientOptions(), client.clientOptions...)...).AISearch.Namespaces.Instances
+	client.api = cf.NewClient(append(config.ClientOptions(), client.clientOptions...)...).AISearch.Namespaces.Instances
 
 	return client, nil
 }
@@ -91,16 +91,26 @@ func (c *Client) Retrieve(ctx context.Context, req llmx.RetrieveRequest) ([]llmx
 		return nil, fmt.Errorf("%w: %w", ErrRetrieveFailed, err)
 	}
 
-	return c.passages(resp), nil
+	passages := c.passages(resp)
+	if req.TopK > 0 && len(passages) > req.TopK {
+		passages = passages[:req.TopK]
+	}
+
+	return passages, nil
 }
 
-// searchParams builds the search request for one query
+// searchParams builds the search request for one query, asking for extra results when cleanup may drop some
 func (c *Client) searchParams(req llmx.RetrieveRequest) ai_search.NamespaceInstanceSearchParams {
 	params := ai_search.NamespaceInstanceSearchParams{AccountID: cf.F(c.accountID), Query: cf.F(req.Query)}
 
 	if req.TopK > 0 {
+		maxResults := req.TopK
+		if c.cleanup != nil {
+			maxResults = min(req.TopK+cleanupExtraResults, maxSearchResults)
+		}
+
 		params.AISearchOptions = cf.F(ai_search.NamespaceInstanceSearchParamsAISearchOptions{
-			Retrieval: cf.F(ai_search.NamespaceInstanceSearchParamsAISearchOptionsRetrieval{MaxNumResults: cf.F(int64(req.TopK))}),
+			Retrieval: cf.F(ai_search.NamespaceInstanceSearchParamsAISearchOptionsRetrieval{MaxNumResults: cf.F(int64(maxResults))}),
 		})
 	}
 
@@ -111,7 +121,7 @@ func (c *Client) searchParams(req llmx.RetrieveRequest) ai_search.NamespaceInsta
 func (c *Client) passages(resp *ai_search.NamespaceInstanceSearchResponse) []llmx.Passage {
 	return lo.FilterMap(resp.Chunks, func(chunk ai_search.NamespaceInstanceSearchResponseChunk, _ int) (llmx.Passage, bool) {
 		title, _ := chunk.Item.Metadata[titleKey].(string)
-		passage := llmx.Passage{Text: chunk.Text, SourceURI: chunk.Item.Key, SourceName: title, Score: &chunk.Score}
+		passage := llmx.Passage{Text: chunk.Text, SourceURI: chunk.Item.Key, SourceName: html.UnescapeString(title), Score: &chunk.Score}
 
 		if c.cleanup != nil {
 			return c.cleanup.apply(passage)

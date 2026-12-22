@@ -4,13 +4,12 @@
 
 ## Setup
 
-The client needs the account ID, an API token with AI Search read access, and the instance name. The namespace is `default` when it's left empty:
+The client needs the account ID, an API token with AI Search read access, and the instance name. `Config` embeds `cloudflare.Config`, so the account, token, and endpoint settings are the same keys as the Workers AI provider's. The namespace is `default` when it's left empty:
 
 ```go
 retriever, err := aisearch.New(aisearch.Config{
-	AccountID: "<account id>",
-	APIKey:    "<api token>",
-	Instance:  "<instance>",
+	Config:   cloudflare.Config{AccountID: "<account id>", APIKey: "<api token>"},
+	Instance: "<instance>",
 })
 ```
 
@@ -22,11 +21,11 @@ A config without the account ID, API key, or instance returns `ErrConfigInvalid`
 passages, err := retriever.Retrieve(ctx, llmx.RetrieveRequest{Query: "how do I map a control to several frameworks", TopK: 5})
 ```
 
-Each `Passage` has its `Text`, the `SourceURI` of the item it came from (a page URL for a website instance), the page `title` metadata as `SourceName` when the item has one, and the AI Search `Score`. Passages with no text are dropped. `TopK` of 0 keeps the instance's default. A failed request returns `ErrRetrieveFailed`.
+Each `Passage` has its `Text`, the `SourceURI` of the item it came from (a page URL for a website instance), the unescaped page `title` metadata as `SourceName` when the item has one, and the AI Search `Score`. Passages with no text are dropped. At most `TopK` passages come back, and `TopK` of 0 keeps the instance's default. A failed request returns `ErrRetrieveFailed`.
 
 ## Cleanup
 
-For a website instance, `WithCleanup` tidies each passage as a crawled page. It always strips frontmatter, schema.org JSON-LD, Cloudflare `/cdn-cgi/` lines, and empty heading permalinks, makes site-relative links absolute, and unescapes the title. The `Cleanup` fields add site rules:
+For a website instance, `WithCleanup` tidies each passage as a crawled page. It always strips frontmatter, schema.org JSON-LD, lines that are only a Cloudflare `/cdn-cgi/` link, and empty heading permalinks, and makes site-relative links absolute. The `Cleanup` fields add site rules:
 
 ```go
 retriever, err := aisearch.New(config, aisearch.WithCleanup(aisearch.Cleanup{
@@ -37,7 +36,7 @@ retriever, err := aisearch.New(config, aisearch.WithCleanup(aisearch.Cleanup{
 }))
 ```
 
-Passages left empty, or whose URL contains a `SkipPaths` entry, are dropped. `MaxRunes` cuts long text with `llmx.Truncate`, which closes a code block it cuts into.
+Passages left empty, or whose URL contains a `SkipPaths` entry, are dropped. With cleanup on, the search asks for a few extra results so it can still return `TopK` passages after dropping some. `MaxRunes` cuts long text with `llmx.Truncate`, which closes a code block it cuts into.
 
 The SDK's retries are off, the same as the Workers AI provider, so the caller decides whether to retry.
 

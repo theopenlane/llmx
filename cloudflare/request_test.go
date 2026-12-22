@@ -123,7 +123,7 @@ func TestBuildRequestRejectsUnsupportedInput(t *testing.T) {
 		{name: "unknown part kind", req: llmx.GenerateRequest{Messages: []llmx.Message{llmx.UserMessage(llmx.Part{Kind: llmx.PartKind(99)})}}, expectedErr: llmx.ErrUnsupportedPart},
 		{name: "cache", req: llmx.GenerateRequest{Cache: "cached"}, expectedErr: ErrCacheUnsupported},
 		{name: "tools", req: llmx.GenerateRequest{Tools: []llmx.Tool{{Name: "lookup"}}}, expectedErr: llmx.ErrToolsUnsupported},
-		{name: "tool result part", req: llmx.GenerateRequest{Messages: []llmx.Message{llmx.ToolResultMessage(llmx.ToolResult{Name: "lookup"})}}, expectedErr: llmx.ErrUnsupportedPart},
+		{name: "tool result part", req: llmx.GenerateRequest{Messages: []llmx.Message{llmx.ToolResultMessage(llmx.ToolResult{Name: "lookup"})}}, expectedErr: llmx.ErrToolsUnsupported},
 		{name: "thinking budget", req: llmx.GenerateRequest{ThinkingBudget: new(int32(1024))}, expectedErr: llmx.ErrThinkingUnsupported},
 		{name: "malformed schema", req: llmx.GenerateRequest{ResponseSchema: json.RawMessage(`{`)}, expectedErr: llmx.ErrSchemaInvalid},
 	}

@@ -45,6 +45,8 @@ func TestGenerateRequestValidate(t *testing.T) {
 		{name: "valid schema and tools", req: llmx.GenerateRequest{ResponseSchema: json.RawMessage(`{"type":"object"}`), Tools: []llmx.Tool{{Name: "lookup", Parameters: json.RawMessage(`{}`)}, {Name: "list"}}}},
 		{name: "malformed schema", req: llmx.GenerateRequest{ResponseSchema: json.RawMessage(`{`)}, want: llmx.ErrSchemaInvalid},
 		{name: "malformed tool parameters", req: llmx.GenerateRequest{Tools: []llmx.Tool{{Name: "lookup", Parameters: json.RawMessage(`{`)}}}, want: llmx.ErrSchemaInvalid},
+		{name: "system with cache", req: llmx.GenerateRequest{Cache: "cached", SystemInstruction: "be brief"}, want: llmx.ErrSystemWithCache},
+		{name: "tools with cache", req: llmx.GenerateRequest{Cache: "cached", Tools: []llmx.Tool{{Name: "lookup"}}}, want: llmx.ErrToolsWithCache},
 	}
 
 	for _, tt := range tests {

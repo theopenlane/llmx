@@ -125,8 +125,16 @@ type GenerateRequest struct {
 	Tools []Tool
 }
 
-// Validate checks the request's json schemas, so a malformed one fails once with ErrSchemaInvalid instead of on every retry
+// Validate checks the request's cache conflicts and json schemas, so a bad request fails once instead of on every retry
 func (r GenerateRequest) Validate() error {
+	if r.Cache != "" && r.SystemInstruction != "" {
+		return ErrSystemWithCache
+	}
+
+	if r.Cache != "" && len(r.Tools) > 0 {
+		return ErrToolsWithCache
+	}
+
 	if len(r.ResponseSchema) > 0 && !json.Valid(r.ResponseSchema) {
 		return fmt.Errorf("%w: response schema", ErrSchemaInvalid)
 	}

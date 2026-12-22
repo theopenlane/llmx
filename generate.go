@@ -17,7 +17,7 @@ type Response struct {
 	Usage *Usage
 }
 
-// Message returns the response as a model turn, to send back ahead of the tool results it asked for
+// Message returns the response as a model turn, to send back ahead of the tool results it asked for, so only call it when ToolCalls is not empty
 func (r Response) Message() Message {
 	parts := make([]Part, 0, len(r.ToolCalls)+1)
 

@@ -71,9 +71,9 @@ func TestStreamJSONRequestReturnsWholeCompletion(t *testing.T) {
 		assert.Check(t, !body.Stream)
 		assert.Check(t, is.Nil(body.StreamOptions))
 		assert.Check(t, is.Equal(body.ResponseFormat.Type, "json_schema"))
-		assert.Check(t, is.Equal(r.Header.Get(httpsling.HeaderAccept), llmx.MIMETypeJSON))
+		assert.Check(t, is.Equal(r.Header.Get(httpsling.HeaderAccept), httpsling.ContentTypeJSON))
 
-		w.Header().Set(httpsling.HeaderContentType, llmx.MIMETypeJSON)
+		w.Header().Set(httpsling.HeaderContentType, httpsling.ContentTypeJSON)
 		_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"{\"a\":1}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":12,"completion_tokens":3}}`)
 	})
 
@@ -102,7 +102,7 @@ func TestReadCompletionRejectsMalformedBody(t *testing.T) {
 
 func TestStreamAPIError(t *testing.T) {
 	provider := newTestProvider(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set(httpsling.HeaderContentType, llmx.MIMETypeJSON)
+		w.Header().Set(httpsling.HeaderContentType, httpsling.ContentTypeJSON)
 		w.Header().Set(httpsling.HeaderRetryAfter, "7")
 		w.WriteHeader(http.StatusTooManyRequests)
 		_, _ = io.WriteString(w, `{"errors":[{"code":10000,"message":"rate limited"}]}`)

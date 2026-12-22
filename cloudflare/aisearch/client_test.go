@@ -13,7 +13,19 @@ import (
 	is "gotest.tools/v3/assert/cmp"
 
 	"github.com/theopenlane/llmx"
+	"github.com/theopenlane/llmx/cloudflare"
 )
+
+const searchResponse = `{"success":true,"errors":[],"messages":[],"result":{"query_kind":"text","chunks":[
+	{"id":"1","score":0.9,"text":"Map a control once.","type":"text","item":{"key":"https://docs.example/mapping","metadata":{"title":"Control &amp; Mapping | Openlane"}}},
+	{"id":"2","score":0.8,"text":"tag page","type":"text","item":{"key":"https://docs.example/docs/tags/mapping"}},
+	{"id":"3","score":0.7,"text":"Import controls.","type":"text","item":{"key":"https://docs.example/import","metadata":{"title":"Import | Openlane"}}},
+	{"id":"4","score":0.5,"text":"","type":"text","item":{"key":"https://docs.example/empty"}}
+]}}`
+
+func testConfig(baseURL string) Config {
+	return Config{Config: cloudflare.Config{AccountID: "acct", APIKey: "key", BaseURL: baseURL}, Instance: "docs"}
+}
 
 func TestNew(t *testing.T) {
 	t.Parallel()
@@ -24,11 +36,11 @@ func TestNew(t *testing.T) {
 		expectedNamespace string
 		expectedErr       error
 	}{
-		{name: "defaults the namespace", config: Config{AccountID: "acct", APIKey: "key", Instance: "docs"}, expectedNamespace: defaultNamespace},
-		{name: "keeps the configured namespace", config: Config{AccountID: "acct", APIKey: "key", Namespace: "public", Instance: "docs"}, expectedNamespace: "public"},
-		{name: "missing account id", config: Config{APIKey: "key", Instance: "docs"}, expectedErr: ErrConfigInvalid},
-		{name: "missing api key", config: Config{AccountID: "acct", Instance: "docs"}, expectedErr: ErrConfigInvalid},
-		{name: "missing instance", config: Config{AccountID: "acct", APIKey: "key"}, expectedErr: ErrConfigInvalid},
+		{name: "defaults the namespace", config: testConfig(""), expectedNamespace: defaultNamespace},
+		{name: "keeps the configured namespace", config: Config{Config: cloudflare.Config{AccountID: "acct", APIKey: "key"}, Namespace: "public", Instance: "docs"}, expectedNamespace: "public"},
+		{name: "missing account id", config: Config{Config: cloudflare.Config{APIKey: "key"}, Instance: "docs"}, expectedErr: ErrConfigInvalid},
+		{name: "missing api key", config: Config{Config: cloudflare.Config{AccountID: "acct"}, Instance: "docs"}, expectedErr: ErrConfigInvalid},
+		{name: "missing instance", config: Config{Config: cloudflare.Config{AccountID: "acct", APIKey: "key"}}, expectedErr: ErrConfigInvalid},
 	}
 
 	for _, tt := range tests {
@@ -48,57 +60,93 @@ func TestNew(t *testing.T) {
 	}
 }
 
-func TestRetrieve(t *testing.T) {
-	var (
-		mu        sync.Mutex
-		path      string
-		userAgent string
-		body      map[string]any
-	)
+type searchRecorder struct {
+	mu        sync.Mutex
+	path      string
+	userAgent string
+	body      map[string]any
+}
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, _ := io.ReadAll(r.Body)
+func (s *searchRecorder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	raw, _ := io.ReadAll(r.Body)
 
-		mu.Lock()
-		path, userAgent = r.URL.Path, r.UserAgent()
-		_ = json.Unmarshal(raw, &body)
-		mu.Unlock()
+	s.mu.Lock()
+	s.path, s.userAgent = r.URL.Path, r.UserAgent()
+	_ = json.Unmarshal(raw, &s.body)
+	s.mu.Unlock()
 
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"success":true,"errors":[],"messages":[],"result":{"query_kind":"text","chunks":[
-			{"id":"1","score":0.9,"text":"Map a control once.","type":"text","item":{"key":"https://docs.example/mapping","metadata":{"title":"Control Mapping"}}},
-			{"id":"2","score":0.5,"text":"","type":"text","item":{"key":"https://docs.example/empty"}}
-		]}}`))
-	}))
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write([]byte(searchResponse))
+}
+
+func (s *searchRecorder) maxResults() any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.body["ai_search_options"].(map[string]any)["retrieval"].(map[string]any)["max_num_results"]
+}
+
+func newSearchServer(t *testing.T) (*searchRecorder, string) {
+	t.Helper()
+
+	recorder := &searchRecorder{}
+	server := httptest.NewServer(recorder)
 	t.Cleanup(server.Close)
 
-	client, err := New(Config{AccountID: "acct", APIKey: "key", BaseURL: server.URL, Instance: "docs"}, WithClientOptions(option.WithHeader("User-Agent", "test-agent")))
+	return recorder, server.URL
+}
+
+func TestRetrieve(t *testing.T) {
+	t.Parallel()
+
+	recorder, url := newSearchServer(t)
+
+	client, err := New(testConfig(url), WithClientOptions(option.WithHeader("User-Agent", "test-agent")))
 	assert.NilError(t, err)
 
-	got, err := client.Retrieve(t.Context(), llmx.RetrieveRequest{Query: "map controls", TopK: 3})
+	got, err := client.Retrieve(t.Context(), llmx.RetrieveRequest{Query: "map controls", TopK: 2})
 	assert.NilError(t, err)
-	assert.Assert(t, is.Len(got, 1))
+	assert.Assert(t, is.Len(got, 2))
 	assert.Check(t, is.Equal(got[0].Text, "Map a control once."))
 	assert.Check(t, is.Equal(got[0].SourceURI, "https://docs.example/mapping"))
-	assert.Check(t, is.Equal(got[0].SourceName, "Control Mapping"))
+	assert.Check(t, is.Equal(got[0].SourceName, "Control & Mapping | Openlane"))
 	assert.Check(t, is.Equal(*got[0].Score, 0.9))
+	assert.Check(t, is.Equal(got[1].SourceURI, "https://docs.example/docs/tags/mapping"))
+	assert.Check(t, is.Equal(recorder.maxResults(), float64(2)))
 
-	mu.Lock()
-	defer mu.Unlock()
+	recorder.mu.Lock()
+	defer recorder.mu.Unlock()
 
-	assert.Check(t, is.Equal(path, "/accounts/acct/ai-search/namespaces/default/instances/docs/search"))
-	assert.Check(t, is.Equal(userAgent, "test-agent"))
-	assert.Check(t, is.Equal(body["query"], "map controls"))
-	assert.Check(t, is.DeepEqual(body["ai_search_options"], map[string]any{"retrieval": map[string]any{"max_num_results": float64(3)}}))
+	assert.Check(t, is.Equal(recorder.path, "/accounts/acct/ai-search/namespaces/default/instances/docs/search"))
+	assert.Check(t, is.Equal(recorder.userAgent, "test-agent"))
+	assert.Check(t, is.Equal(recorder.body["query"], "map controls"))
+}
+
+func TestRetrieveWithCleanup(t *testing.T) {
+	t.Parallel()
+
+	recorder, url := newSearchServer(t)
+
+	client, err := New(testConfig(url), WithCleanup(Cleanup{SkipPaths: []string{"/docs/tags/"}, TitleSuffix: " | Openlane"}))
+	assert.NilError(t, err)
+
+	got, err := client.Retrieve(t.Context(), llmx.RetrieveRequest{Query: "map controls", TopK: 2})
+	assert.NilError(t, err)
+	assert.Assert(t, is.Len(got, 2))
+	assert.Check(t, is.Equal(got[0].SourceName, "Control & Mapping"))
+	assert.Check(t, is.Equal(got[1].SourceName, "Import"))
+	assert.Check(t, is.Equal(recorder.maxResults(), float64(2+cleanupExtraResults)))
 }
 
 func TestRetrieveFailed(t *testing.T) {
+	t.Parallel()
+
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusTooManyRequests)
 	}))
 	t.Cleanup(server.Close)
 
-	client, err := New(Config{AccountID: "acct", APIKey: "key", BaseURL: server.URL, Instance: "docs"})
+	client, err := New(testConfig(server.URL))
 	assert.NilError(t, err)
 
 	_, err = client.Retrieve(t.Context(), llmx.RetrieveRequest{Query: "anything"})

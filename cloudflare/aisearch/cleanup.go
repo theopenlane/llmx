@@ -1,7 +1,6 @@
 package aisearch
 
 import (
-	"html"
 	"net/url"
 	"regexp"
 	"strings"
@@ -12,18 +11,17 @@ import (
 var (
 	// anchorLink matches an empty link to a heading, e.g. the [​](#section) permalinks static site generators render
 	anchorLink = regexp.MustCompile(`\[\x{200b}?\]\(#[^)]*\)`)
-	// relativeLink matches a markdown link to a site-relative path
-	relativeLink = regexp.MustCompile(`\]\((/[^)\s]*)\)`)
+	// relativeLink matches a markdown link to a site-relative path, leaving protocol-relative //host links alone
+	relativeLink = regexp.MustCompile(`\]\((/[^/)\s][^)\s]*)\)`)
+	// cdnLink matches a line that is only a link to a Cloudflare-injected /cdn-cgi/ path
+	cdnLink = regexp.MustCompile(`^\[[^\]]*\]\([^)\s]*/cdn-cgi/[^)\s]*\)$`)
 	// schemaBlock matches a fenced block of schema.org JSON-LD
 	schemaBlock = regexp.MustCompile("(?s)```json\\s*\\{\"@context\":\"https://schema.org\".*?```")
 	// blankLines matches three or more line breaks
 	blankLines = regexp.MustCompile(`\n{3,}`)
 )
 
-// cdnPath marks the Cloudflare-injected lines a crawled page carries
-const cdnPath = "/cdn-cgi/"
-
-// Cleanup tidies passages from a website instance, on top of always stripping frontmatter, JSON-LD, Cloudflare lines and heading permalinks
+// Cleanup tidies passages from a website instance, on top of always stripping frontmatter, JSON-LD, Cloudflare link lines and heading permalinks
 type Cleanup struct {
 	// SkipPaths drops passages whose source URL contains any of these, such as index pages that only list links
 	SkipPaths []string
@@ -48,7 +46,7 @@ func (c Cleanup) apply(p llmx.Passage) (llmx.Passage, bool) {
 		return p, false
 	}
 
-	p.SourceName = strings.TrimSuffix(html.UnescapeString(p.SourceName), c.TitleSuffix)
+	p.SourceName = strings.TrimSuffix(p.SourceName, c.TitleSuffix)
 	p.Text = c.cleanText(p.Text, siteOrigin(p.SourceURI))
 
 	return p, p.Text != ""
@@ -87,7 +85,7 @@ func (c Cleanup) cleanText(text, origin string) string {
 func (c Cleanup) dropLine(line string) bool {
 	trimmed := strings.TrimSpace(line)
 
-	if strings.Contains(trimmed, cdnPath) {
+	if cdnLink.MatchString(trimmed) {
 		return true
 	}
 

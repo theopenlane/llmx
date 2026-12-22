@@ -146,18 +146,6 @@ func (p *Provider) DeleteCache(ctx context.Context, name string) error {
 // Stream runs one generation, yielding each response chunk as it arrives
 func (p *Provider) Stream(ctx context.Context, req llmx.GenerateRequest) iter.Seq2[llmx.Chunk, error] {
 	return func(yield func(llmx.Chunk, error) bool) {
-		if req.Cache != "" && req.SystemInstruction != "" {
-			yield(llmx.Chunk{}, llmx.ErrSystemWithCache)
-
-			return
-		}
-
-		if req.Cache != "" && len(req.Tools) > 0 {
-			yield(llmx.Chunk{}, llmx.ErrToolsWithCache)
-
-			return
-		}
-
 		if err := req.Validate(); err != nil {
 			yield(llmx.Chunk{}, err)
 

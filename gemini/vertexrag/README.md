@@ -14,7 +14,7 @@ if err != nil {
 defer retriever.Close()
 ```
 
-Anything that is not a full corpus resource name returns `ErrCorpusInvalid`.
+Anything that is not a full corpus resource name returns `ErrCorpusInvalid`. To keep it behind an interface and still close it, store it as `vertexrag.Retriever`, which is `llmx.Retriever` plus `io.Closer`.
 
 ## Retrieve
 

@@ -45,9 +45,15 @@ func (f *fakeGemini) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	f.lastBody = string(body)
 
-	w.Header().Set(httpsling.HeaderContentType, llmx.MIMETypeJSON)
+	w.Header().Set(httpsling.HeaderContentType, httpsling.ContentTypeJSON)
 
 	switch {
+	case r.Method == http.MethodPost && r.URL.Path == "/upload/v1beta/files":
+		w.Header().Set("X-Goog-Upload-URL", "http://"+r.Host+"/upload-session/1")
+		_, _ = io.WriteString(w, `{}`)
+	case r.Method == http.MethodPost && r.URL.Path == "/upload-session/1":
+		w.Header().Set("X-Goog-Upload-Status", "final")
+		_, _ = io.WriteString(w, `{"file":{"name":"files/abc","state":"PROCESSING","mimeType":"application/pdf"}}`)
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1beta/files/"):
 		state := string(genai.FileStateActive)
 		if len(f.fileStates) > 0 {
@@ -313,6 +319,8 @@ func TestStreamRejectsInvalidRequests(t *testing.T) {
 }
 
 func TestModelFor(t *testing.T) {
+	t.Parallel()
+
 	provider := &Provider{model: defaultModel}
 
 	assert.Check(t, is.Equal(provider.modelFor(""), defaultModel))
@@ -320,6 +328,8 @@ func TestModelFor(t *testing.T) {
 }
 
 func TestUploadInlineOnVertex(t *testing.T) {
+	t.Parallel()
+
 	provider := &Provider{backend: genai.BackendVertexAI, maxInlineBytes: 4}
 
 	doc, err := provider.Upload(t.Context(), strings.NewReader("%PDF"), llmx.MIMETypePDF)
@@ -336,11 +346,10 @@ func TestUploadInlineOnVertex(t *testing.T) {
 
 func TestWaitActive(t *testing.T) {
 	tests := []struct {
-		name    string
-		states  []string
-		want    error
-		gets    int
-		deletes int
+		name   string
+		states []string
+		want   error
+		gets   int
 	}{
 		{name: "already active", states: nil},
 		{name: "processing then active", states: []string{"PROCESSING", "ACTIVE"}, gets: 2},
@@ -371,6 +380,16 @@ func TestWaitActive(t *testing.T) {
 			assert.Check(t, is.Equal(file.State, genai.FileStateActive))
 		})
 	}
+}
+
+func TestUploadReleasesFailedFile(t *testing.T) {
+	api := &fakeGemini{fileStates: []string{"FAILED"}}
+	provider := newFakeProvider(t, api)
+
+	_, err := provider.Upload(t.Context(), strings.NewReader("%PDF"), llmx.MIMETypePDF)
+
+	assert.Check(t, is.ErrorIs(err, ErrUploadFailed))
+	assert.Check(t, is.Equal(api.count("DELETE /v1beta/files/abc"), 1))
 }
 
 func TestWaitActiveStopsOnCancel(t *testing.T) {

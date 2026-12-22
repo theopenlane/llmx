@@ -50,8 +50,8 @@ func TestCleanupApply(t *testing.T) {
 		expectedTitle string
 		expectedKeep  bool
 	}{
-		{name: "keeps a content page", passage: llmx.Passage{SourceURI: "https://docs.example/docs/controls/mapping", SourceName: "Control &amp; Mapping | Openlane", Text: "Map controls."}, expectedTitle: "Control & Mapping", expectedKeep: true},
-		{name: "drops a skipped path", passage: llmx.Passage{SourceURI: "https://docs.example/docs/tags/mapping", SourceName: "Tagged | Openlane", Text: "tag page"}},
+		{name: "keeps a content page", passage: llmx.Passage{SourceURI: "https://docs.example/docs/controls/mapping", SourceName: "Control Mapping | Openlane", Text: "Map controls."}, expectedTitle: "Control Mapping", expectedKeep: true},
+		{name: "drops a skipped path", passage: llmx.Passage{SourceURI: "https://docs.example/docs/tags/mapping", SourceName: "Tagged | Openlane", Text: "tag page"}, expectedTitle: "Tagged | Openlane"},
 		{name: "drops a page left empty", passage: llmx.Passage{SourceURI: "https://docs.example/docs/empty", SourceName: "Empty | Openlane", Text: "On this page\n"}, expectedTitle: "Empty"},
 	}
 
@@ -61,10 +61,30 @@ func TestCleanupApply(t *testing.T) {
 
 			got, keep := testCleanup.apply(tt.passage)
 			assert.Check(t, is.Equal(keep, tt.expectedKeep))
+			assert.Check(t, is.Equal(got.SourceName, tt.expectedTitle))
+		})
+	}
+}
 
-			if keep {
-				assert.Check(t, is.Equal(got.SourceName, tt.expectedTitle))
-			}
+func TestCleanTextLinks(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		text     string
+		expected string
+	}{
+		{name: "relative link made absolute", text: "See [setup](/docs/setup).", expected: "See [setup](https://docs.example/docs/setup)."},
+		{name: "protocol relative link kept", text: "See [cdn](//cdn.example/x).", expected: "See [cdn](//cdn.example/x)."},
+		{name: "cdn link line dropped", text: "[](https://docs.example/cdn-cgi/l/email-protection)\nKept.", expected: "Kept."},
+		{name: "content mentioning cdn-cgi kept", text: "Requests to /cdn-cgi/trace show the edge.", expected: "Requests to /cdn-cgi/trace show the edge."},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Check(t, is.Equal(Cleanup{}.cleanText(tt.text, "https://docs.example"), tt.expected))
 		})
 	}
 }

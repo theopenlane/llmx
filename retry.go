@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-
-	"github.com/samber/lo"
 )
 
 // retryableStatusCodes are the http statuses every provider treats as transient
@@ -32,7 +30,16 @@ func ContextDone(err error) bool {
 
 // Permanent reports whether no retry can fix the error: a done context, an llmx request error, or one of the provider's own sentinels
 func Permanent(err error, sentinels ...error) bool {
-	isErr := func(sentinel error) bool { return errors.Is(err, sentinel) }
+	return ContextDone(err) || isAny(err, permanentErrors) || isAny(err, sentinels)
+}
 
-	return ContextDone(err) || lo.ContainsBy(permanentErrors, isErr) || lo.ContainsBy(sentinels, isErr)
+// isAny reports whether err matches any of the sentinels
+func isAny(err error, sentinels []error) bool {
+	for _, sentinel := range sentinels {
+		if errors.Is(err, sentinel) {
+			return true
+		}
+	}
+
+	return false
 }

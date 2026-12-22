@@ -11,6 +11,8 @@ import (
 )
 
 func TestScreener(t *testing.T) {
+	t.Parallel()
+
 	screener := &mock.Screener{Verdict: llmx.Verdict{Blocked: true}}
 
 	verdict, err := screener.Screen(t.Context(), llmx.TextPart("text"))

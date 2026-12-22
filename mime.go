@@ -14,8 +14,6 @@ const (
 	MIMETypeText = "text/plain"
 	// MIMETypeCSV is comma separated values
 	MIMETypeCSV = "text/csv"
-	// MIMETypeJSON is json
-	MIMETypeJSON = "application/json"
 	// MIMETypeEventStream is a server-sent event stream
 	MIMETypeEventStream = "text/event-stream"
 	// MIMETypeImagePrefix starts every image mime type

@@ -49,7 +49,7 @@ func (p *Provider) Stream(ctx context.Context, req llmx.GenerateRequest) iter.Se
 			return
 		}
 
-		accept := llmx.MIMETypeJSON
+		accept := httpsling.ContentTypeJSON
 		if body.Stream {
 			accept = llmx.MIMETypeEventStream
 		}

@@ -59,6 +59,8 @@ func TestNewInvalidCorpus(t *testing.T) {
 }
 
 func TestRetrieve(t *testing.T) {
+	t.Parallel()
+
 	fake := &fakeRag{resp: &aiplatformpb.RetrieveContextsResponse{Contexts: &aiplatformpb.RagContexts{Contexts: []*aiplatformpb.RagContexts_Context{
 		{Text: "passage", SourceUri: "gs://docs/page.md", SourceDisplayName: "page.md"},
 	}}}}
@@ -73,6 +75,8 @@ func TestRetrieve(t *testing.T) {
 }
 
 func TestRetrieveError(t *testing.T) {
+	t.Parallel()
+
 	_, err := newTestClient(t, &fakeRag{}).Retrieve(t.Context(), llmx.RetrieveRequest{Query: "q"})
 
 	assert.Check(t, is.ErrorIs(err, ErrRetrieveFailed))
