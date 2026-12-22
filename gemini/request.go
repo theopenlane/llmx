@@ -56,12 +56,8 @@ func responseChunk(resp *genai.GenerateContentResponse) llmx.Chunk {
 // toolCall converts a function call part, keeping its thought signature so the call can be replayed
 func toolCall(part *genai.Part) llmx.ToolCall {
 	call := part.FunctionCall
-	args := json.RawMessage("{}")
-
-	if call.Args != nil {
-		// the args were decoded from json, so encoding them again cannot fail
-		args, _ = json.Marshal(call.Args)
-	}
+	// the args were decoded from json, so encoding them again cannot fail, and no args encode as an empty object
+	args, _ := json.Marshal(lo.CoalesceMapOrEmpty(call.Args))
 
 	return llmx.ToolCall{ID: call.ID, Name: call.Name, Arguments: args, Signature: part.ThoughtSignature}
 }
