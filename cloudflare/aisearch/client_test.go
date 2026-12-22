@@ -1,7 +1,6 @@
 package aisearch
 
 import (
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/cloudflare/cloudflare-go/v7/option"
+	"github.com/theopenlane/httpsling"
+	"github.com/theopenlane/utils/jsonx"
 	"gotest.tools/v3/assert"
 	is "gotest.tools/v3/assert/cmp"
 
@@ -72,10 +73,10 @@ func (s *searchRecorder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	s.mu.Lock()
 	s.path, s.userAgent = r.URL.Path, r.UserAgent()
-	_ = json.Unmarshal(raw, &s.body)
+	s.body, _ = jsonx.Decode[map[string]any](raw)
 	s.mu.Unlock()
 
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set(httpsling.HeaderContentType, httpsling.ContentTypeJSON)
 	_, _ = w.Write([]byte(searchResponse))
 }
 
@@ -101,12 +102,12 @@ func TestRetrieve(t *testing.T) {
 
 	recorder, url := newSearchServer(t)
 
-	client, err := New(testConfig(url), WithClientOptions(option.WithHeader("User-Agent", "test-agent")))
+	client, err := New(testConfig(url), WithClientOptions(option.WithHeader(httpsling.HeaderUserAgent, "test-agent")))
 	assert.NilError(t, err)
 
 	got, err := client.Retrieve(t.Context(), llmx.RetrieveRequest{Query: "map controls", TopK: 2})
 	assert.NilError(t, err)
-	assert.Assert(t, is.Len(got, 3))
+	assert.Assert(t, is.Len(got, 2))
 	assert.Check(t, is.Equal(got[0].Text, "Map a control once."))
 	assert.Check(t, is.Equal(got[0].SourceURI, "https://docs.example/mapping"))
 	assert.Check(t, is.Equal(got[0].SourceName, "Control & Mapping | Openlane"))
@@ -120,6 +121,22 @@ func TestRetrieve(t *testing.T) {
 	assert.Check(t, is.Equal(recorder.path, "/accounts/acct/ai-search/namespaces/default/instances/docs/search"))
 	assert.Check(t, is.Equal(recorder.userAgent, "test-agent"))
 	assert.Check(t, is.Equal(recorder.body["query"], "map controls"))
+}
+
+func TestRetrieveWithCleanup(t *testing.T) {
+	t.Parallel()
+
+	recorder, url := newSearchServer(t)
+
+	client, err := New(testConfig(url), WithCleanup(Cleanup{TitleSuffix: " | Openlane"}))
+	assert.NilError(t, err)
+
+	got, err := client.Retrieve(t.Context(), llmx.RetrieveRequest{Query: "map controls", TopK: 3})
+	assert.NilError(t, err)
+	assert.Assert(t, is.Len(got, 3))
+	assert.Check(t, is.Equal(got[0].SourceName, "Control & Mapping"))
+	assert.Check(t, is.Equal(got[2].SourceName, "Import"))
+	assert.Check(t, is.Equal(recorder.maxResults(), float64(3+cleanupExtraResults)))
 }
 
 func TestRetrieveFailed(t *testing.T) {

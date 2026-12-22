@@ -1,17 +1,18 @@
 package gemini
 
 import (
+	"cmp"
 	"context"
 	"time"
 
 	"google.golang.org/genai"
+
+	"github.com/theopenlane/llmx"
 )
 
 const (
 	// defaultModel is the Gemini model used when none is configured
 	defaultModel = "gemini-3.1-pro-preview"
-	// defaultTemperature keeps extraction close to the document rather than inventive
-	defaultTemperature = 0.1
 	// defaultMaxOutputTokens caps one response
 	defaultMaxOutputTokens = int32(65536)
 	// defaultMaxInlineBytes is the largest document sent inline on Vertex AI, the request size limit
@@ -49,6 +50,8 @@ type Config struct {
 	Project string `json:"project" koanf:"project" jsonschema:"description=Google Cloud project for the Vertex AI backend"`
 	// Location is the Google Cloud region, required for the Vertex AI backend
 	Location string `json:"location" koanf:"location" jsonschema:"description=Google Cloud region for the Vertex AI backend, for example us-central1"`
+	// Model is the Gemini model generations run against, WithModel overrides it
+	Model string `json:"model" koanf:"model" jsonschema:"description=Gemini model,default=gemini-3.1-pro-preview" default:"gemini-3.1-pro-preview"`
 }
 
 // Provisioned reports whether the config has the minimum required fields to make Gemini calls
@@ -76,7 +79,7 @@ type Provider struct {
 // Option configures a Provider
 type Option func(*Provider)
 
-// WithModel sets the Gemini model used for content generation, an empty model keeps the default
+// WithModel sets the Gemini model used for content generation over the config's, an empty model keeps the config's
 func WithModel(model string) Option {
 	return func(p *Provider) {
 		if model != "" {
@@ -123,8 +126,8 @@ func New(ctx context.Context, config Config, opts ...Option) (*Provider, error) 
 
 	provider := &Provider{
 		backend:          config.Backend.GenAI(),
-		model:            defaultModel,
-		temperature:      defaultTemperature,
+		model:            cmp.Or(config.Model, defaultModel),
+		temperature:      llmx.DefaultTemperature,
 		maxOutputTokens:  defaultMaxOutputTokens,
 		maxInlineBytes:   defaultMaxInlineBytes,
 		filePollInterval: defaultFilePollInterval,

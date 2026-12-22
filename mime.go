@@ -1,5 +1,7 @@
 package llmx
 
+import "github.com/theopenlane/httpsling"
+
 // Mime types for bytes parts
 const (
 	// MIMETypePDF is a pdf document
@@ -11,7 +13,7 @@ const (
 	// MIMETypePPTX is a PowerPoint presentation
 	MIMETypePPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 	// MIMETypeText is plain text
-	MIMETypeText = "text/plain"
+	MIMETypeText = httpsling.ContentTypeText
 	// MIMETypeCSV is comma separated values
 	MIMETypeCSV = "text/csv"
 	// MIMETypeEventStream is a server-sent event stream

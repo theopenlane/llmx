@@ -101,6 +101,9 @@ type CacheRequest struct {
 	Tools []Tool
 }
 
+// DefaultTemperature is every provider's sampling temperature when none is configured, low to keep output close to the input
+const DefaultTemperature = float32(0.1)
+
 // GenerateRequest is one generation: what to send the model and what shape to return
 type GenerateRequest struct {
 	// Messages are sent in order, after whatever Cache already holds
@@ -115,7 +118,7 @@ type GenerateRequest struct {
 	Cache string
 	// Model overrides the provider's model for this request, and must match the cache's model when Cache is set
 	Model string
-	// Temperature overrides the provider's sampling temperature for this request
+	// Temperature overrides the provider's sampling temperature for this request, DefaultTemperature when unset
 	Temperature *float32
 	// MaxOutputTokens overrides the provider's response token cap for this request
 	MaxOutputTokens int32

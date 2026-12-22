@@ -95,8 +95,9 @@ provider, err := gemini.New(ctx, gemini.Config{
 )
 ```
 
-- `Config` holds connection settings only: `Backend` is `gemini` (api key) or `vertex` (Google Cloud credentials), defaulting to `gemini`
+- `Config` holds connection settings and the model: `Backend` is `gemini` (api key) or `vertex` (Google Cloud credentials), defaulting to `gemini`
 - `Config.Provisioned()` reports whether the config has enough to make calls, useful for disabling a feature at startup
+- `Config.Model` sets the model from config, and `WithModel` overrides it in code
 - `WithModel`, `WithSystemInstruction`, `WithTemperature`, `WithMaxOutputTokens`, and `WithThinkingBudget` set the provider defaults, an empty model or instruction keeps the default
 - `WithThinkingBudget(0)` turns thinking off, `-1` lets the model decide, and leaving it unset keeps the model's default
 

@@ -25,7 +25,15 @@ Each `Passage` has its `Text`, the `SourceURI` of the item it came from (a page 
 
 ## Website instances
 
-Passages come back as AI Search indexed them. To keep index pages and site navigation out, set the instance's path filter exclude rules (e.g. `**/docs/tags/**`) and a content selector for the page body (e.g. `.theme-doc-markdown` for Docusaurus), then fully re-index. Chunk size is set on the instance too.
+For a website instance, `WithCleanup` tidies each passage as a crawled page. It always strips frontmatter, schema.org JSON-LD, lines that are only a Cloudflare `/cdn-cgi/` link, and empty heading permalinks, and makes site-relative links absolute. The `Cleanup` fields add site rules:
+
+```go
+retriever, err := aisearch.New(config, aisearch.WithCleanup(aisearch.Cleanup{TitleSuffix: " | Openlane", MaxRunes: 2000}))
+```
+
+Passages left empty are dropped, and the search asks for a few extra results so it can still return `TopK` passages. `MaxRunes` cuts long text with `llmx.Truncate`, which closes a code block it cuts into.
+
+Keep index pages and site navigation out at the source: set the instance's path filter exclude rules (e.g. `**/docs/tags/**`) and a content selector for the page body (e.g. `.theme-doc-markdown` for Docusaurus), then fully re-index.
 
 The SDK's retries are off, the same as the Workers AI provider, so the caller decides whether to retry.
 

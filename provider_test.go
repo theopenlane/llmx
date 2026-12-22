@@ -21,7 +21,7 @@ func TestPartConstructors(t *testing.T) {
 		{name: "text", part: llmx.TextPart("hi"), expected: llmx.PartText},
 		{name: "bare text literal", part: llmx.Part{Text: "hi"}, expected: llmx.PartText},
 		{name: "document", part: llmx.DocumentPart(nil), expected: llmx.PartDocument},
-		{name: "bytes", part: llmx.BytesPart([]byte("%PDF"), "application/pdf"), expected: llmx.PartBytes},
+		{name: "bytes", part: llmx.BytesPart([]byte("%PDF"), llmx.MIMETypePDF), expected: llmx.PartBytes},
 	}
 
 	for _, tt := range tests {

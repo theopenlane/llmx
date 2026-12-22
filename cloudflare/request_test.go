@@ -119,7 +119,7 @@ func TestBuildRequestRejectsUnsupportedInput(t *testing.T) {
 		expectedErr error
 	}{
 		{name: "document part", req: llmx.GenerateRequest{Messages: []llmx.Message{llmx.UserMessage(llmx.DocumentPart(fakeDocument{}))}}, expectedErr: ErrDocumentsUnsupported},
-		{name: "bytes part", req: llmx.GenerateRequest{Messages: []llmx.Message{llmx.UserMessage(llmx.BytesPart([]byte("%PDF"), "application/pdf"))}}, expectedErr: ErrDocumentsUnsupported},
+		{name: "bytes part", req: llmx.GenerateRequest{Messages: []llmx.Message{llmx.UserMessage(llmx.BytesPart([]byte("%PDF"), llmx.MIMETypePDF))}}, expectedErr: ErrDocumentsUnsupported},
 		{name: "unknown part kind", req: llmx.GenerateRequest{Messages: []llmx.Message{llmx.UserMessage(llmx.Part{Kind: llmx.PartKind(99)})}}, expectedErr: llmx.ErrUnsupportedPart},
 		{name: "cache", req: llmx.GenerateRequest{Cache: "cached"}, expectedErr: ErrCacheUnsupported},
 		{name: "tools", req: llmx.GenerateRequest{Tools: []llmx.Tool{{Name: "lookup"}}}, expectedErr: llmx.ErrToolsUnsupported},

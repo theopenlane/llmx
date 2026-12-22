@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/cloudflare/cloudflare-go/v7/ai"
 	"github.com/samber/lo"
 
 	"github.com/theopenlane/llmx"
@@ -105,11 +106,11 @@ func (p *Provider) buildRequest(req llmx.GenerateRequest) (chatRequest, error) {
 	switch {
 	case len(req.ResponseSchema) > 0:
 		body.ResponseFormat = &responseFormat{
-			Type:       "json_schema",
+			Type:       string(ai.AIRunParamsBodyTextGenerationResponseFormatTypeJsonSchema),
 			JSONSchema: &jsonSchemaFormat{Name: responseSchemaName, Schema: req.ResponseSchema, Strict: true},
 		}
 	case req.JSON:
-		body.ResponseFormat = &responseFormat{Type: "json_object"}
+		body.ResponseFormat = &responseFormat{Type: string(ai.AIRunParamsBodyTextGenerationResponseFormatTypeJsonObject)}
 	}
 
 	// Workers AI json mode does not support streaming, so a json request returns one whole completion

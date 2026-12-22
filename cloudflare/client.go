@@ -1,15 +1,17 @@
 package cloudflare
 
 import (
+	"cmp"
+
 	cf "github.com/cloudflare/cloudflare-go/v7"
 	"github.com/cloudflare/cloudflare-go/v7/option"
+
+	"github.com/theopenlane/llmx"
 )
 
 const (
 	// defaultModel is the Workers AI model used when none is configured
 	defaultModel = "@cf/google/gemma-4-26b-a4b-it"
-	// defaultTemperature keeps output close to the input rather than inventive
-	defaultTemperature = 0.1
 	// defaultMaxOutputTokens caps one response
 	defaultMaxOutputTokens = int32(4096)
 )
@@ -22,6 +24,8 @@ type Config struct {
 	APIKey string `json:"apikey" koanf:"apikey" jsonschema:"description=Cloudflare API token with Workers AI access" sensitive:"true"`
 	// BaseURL overrides the Cloudflare api endpoint, the public api when empty
 	BaseURL string `json:"baseurl" koanf:"baseurl" jsonschema:"description=Cloudflare API endpoint override"`
+	// Model is the Workers AI model generations run against, WithModel overrides it
+	Model string `json:"model" koanf:"model" jsonschema:"description=Workers AI model,default=@cf/google/gemma-4-26b-a4b-it" default:"@cf/google/gemma-4-26b-a4b-it"`
 }
 
 // Provisioned reports whether the config has the minimum required fields to make Workers AI calls
@@ -55,7 +59,7 @@ type Provider struct {
 // Option configures a Provider
 type Option func(*Provider)
 
-// WithModel sets the Workers AI model used for content generation, an empty model keeps the default
+// WithModel sets the Workers AI model used for content generation over the config's, an empty model keeps the config's
 func WithModel(model string) Option {
 	return func(p *Provider) {
 		if model != "" {
@@ -100,8 +104,8 @@ func New(config Config, opts ...Option) (*Provider, error) {
 
 	provider := &Provider{
 		accountID:       config.AccountID,
-		model:           defaultModel,
-		temperature:     defaultTemperature,
+		model:           cmp.Or(config.Model, defaultModel),
+		temperature:     llmx.DefaultTemperature,
 		maxOutputTokens: defaultMaxOutputTokens,
 	}
 

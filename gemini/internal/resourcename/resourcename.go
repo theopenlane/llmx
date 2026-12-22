@@ -1,7 +1,10 @@
 // Package resourcename parses Google Cloud resource names of the form projects/<project>/locations/<location>/<collection>/<id>
 package resourcename
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 const (
 	// nameParts is how many segments a full resource name has
@@ -17,14 +20,8 @@ const (
 // Parse returns the parent location and region of a resource in collection, false when name is not one
 func Parse(name, collection string) (parent, location string, ok bool) {
 	parts := strings.Split(name, "/")
-	if len(parts) != nameParts || parts[0] != "projects" || parts[2] != "locations" || parts[collectionIndex] != collection {
+	if len(parts) != nameParts || parts[0] != "projects" || parts[2] != "locations" || parts[collectionIndex] != collection || slices.Contains(parts, "") {
 		return "", "", false
-	}
-
-	for _, part := range parts {
-		if part == "" {
-			return "", "", false
-		}
 	}
 
 	return strings.Join(parts[:parentParts], "/"), parts[locationIndex], true

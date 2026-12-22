@@ -20,6 +20,8 @@ func TestNew(t *testing.T) {
 		{name: "defaults the model", config: Config{AccountID: "acct", APIKey: "key"}, expectedModel: defaultModel},
 		{name: "keeps the configured model", config: Config{AccountID: "acct", APIKey: "key"}, opts: []Option{WithModel("@cf/custom")}, expectedModel: "@cf/custom"},
 		{name: "empty model keeps the default", config: Config{AccountID: "acct", APIKey: "key"}, opts: []Option{WithModel("")}, expectedModel: defaultModel},
+		{name: "config model is used", config: Config{AccountID: "acct", APIKey: "key", Model: "@cf/config"}, expectedModel: "@cf/config"},
+		{name: "option model overrides the config", config: Config{AccountID: "acct", APIKey: "key", Model: "@cf/config"}, opts: []Option{WithModel("@cf/custom")}, expectedModel: "@cf/custom"},
 		{name: "missing account id", config: Config{APIKey: "key"}, expectedErr: ErrConfigInvalid},
 		{name: "missing api key", config: Config{AccountID: "acct"}, expectedErr: ErrConfigInvalid},
 	}

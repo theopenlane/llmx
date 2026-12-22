@@ -16,7 +16,7 @@ var (
 	// cdnLink matches a line that is only a link to a Cloudflare-injected /cdn-cgi/ path
 	cdnLink = regexp.MustCompile(`^\[[^\]]*\]\([^)\s]*/cdn-cgi/[^)\s]*\)$`)
 	// schemaBlock matches a fenced block of schema.org JSON-LD
-	schemaBlock = regexp.MustCompile("(?s)```json\\s*\\{\"@context\":\"https://schema.org\".*?```")
+	schemaBlock = regexp.MustCompile("(?s)```json\\s*\\{\"@context\":\"https://schema\\.org\".*?```")
 	// blankLines matches three or more line breaks
 	blankLines = regexp.MustCompile(`\n{3,}`)
 )

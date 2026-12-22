@@ -34,6 +34,19 @@ func TestNewAppliesDefaults(t *testing.T) {
 			expectedBackend: genai.BackendGeminiAPI,
 		},
 		{
+			name:            "config model is used",
+			config:          Config{APIKey: "key", Model: "gemini-config"},
+			expectedModel:   "gemini-config",
+			expectedBackend: genai.BackendGeminiAPI,
+		},
+		{
+			name:            "option model overrides the config",
+			config:          Config{APIKey: "key", Model: "gemini-config"},
+			opts:            []Option{WithModel("gemini-custom")},
+			expectedModel:   "gemini-custom",
+			expectedBackend: genai.BackendGeminiAPI,
+		},
+		{
 			name:            "empty model and instruction keep the defaults",
 			config:          Config{APIKey: "key"},
 			opts:            []Option{WithModel(""), WithSystemInstruction("")},

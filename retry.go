@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+
+	"github.com/samber/lo"
 )
 
 // retryableStatusCodes are the http statuses every provider treats as transient
@@ -35,11 +37,5 @@ func Permanent(err error, sentinels ...error) bool {
 
 // isAny reports whether err matches any of the sentinels
 func isAny(err error, sentinels []error) bool {
-	for _, sentinel := range sentinels {
-		if errors.Is(err, sentinel) {
-			return true
-		}
-	}
-
-	return false
+	return lo.ContainsBy(sentinels, func(sentinel error) bool { return errors.Is(err, sentinel) })
 }

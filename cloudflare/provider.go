@@ -16,6 +16,7 @@ import (
 	cf "github.com/cloudflare/cloudflare-go/v7"
 	"github.com/cloudflare/cloudflare-go/v7/option"
 	"github.com/theopenlane/httpsling"
+	"github.com/theopenlane/utils/jsonx"
 
 	"github.com/theopenlane/llmx"
 )
@@ -42,13 +43,6 @@ func (p *Provider) Stream(ctx context.Context, req llmx.GenerateRequest) iter.Se
 			return
 		}
 
-		encoded, err := json.Marshal(body)
-		if err != nil {
-			yield(llmx.Chunk{}, err)
-
-			return
-		}
-
 		accept := httpsling.ContentTypeJSON
 		if body.Stream {
 			accept = llmx.MIMETypeEventStream
@@ -56,7 +50,7 @@ func (p *Provider) Stream(ctx context.Context, req llmx.GenerateRequest) iter.Se
 
 		// an *http.Response target makes the sdk hand back the body unread
 		var resp *http.Response
-		if err := p.client.Post(ctx, p.completionsPath(), encoded, &resp, option.WithHeader(httpsling.HeaderAccept, accept)); err != nil {
+		if err := p.client.Post(ctx, p.completionsPath(), body, &resp, option.WithHeader(httpsling.HeaderAccept, accept)); err != nil {
 			yield(llmx.Chunk{}, err)
 
 			return
@@ -129,8 +123,8 @@ func readEvents(r io.Reader) iter.Seq2[llmx.Chunk, error] {
 				return
 			}
 
-			var event chatChunk
-			if err := json.Unmarshal([]byte(data), &event); err != nil {
+			event, err := jsonx.Decode[chatChunk](json.RawMessage(data))
+			if err != nil {
 				yield(llmx.Chunk{}, fmt.Errorf("%w: %w", ErrStreamDecode, err))
 
 				return
