@@ -29,6 +29,18 @@ func (c Config) Provisioned() bool {
 	return c.AccountID != "" && c.APIKey != ""
 }
 
+// ClientOptions are the Cloudflare sdk options for the config's token and endpoint, with sdk retries off
+func (c Config) ClientOptions() []option.RequestOption {
+	// retries are left to the caller through Classify, matching the other providers
+	opts := []option.RequestOption{option.WithAPIToken(c.APIKey), option.WithMaxRetries(0)}
+
+	if c.BaseURL != "" {
+		opts = append(opts, option.WithBaseURL(c.BaseURL))
+	}
+
+	return opts
+}
+
 // Provider runs llmx generations against Workers AI
 type Provider struct {
 	client            *cf.Client
@@ -97,14 +109,7 @@ func New(config Config, opts ...Option) (*Provider, error) {
 		opt(provider)
 	}
 
-	// retries are left to the caller through Classify, matching the other providers
-	clientOpts := []option.RequestOption{option.WithAPIToken(config.APIKey), option.WithMaxRetries(0)}
-
-	if config.BaseURL != "" {
-		clientOpts = append(clientOpts, option.WithBaseURL(config.BaseURL))
-	}
-
-	provider.client = cf.NewClient(append(clientOpts, provider.clientOptions...)...)
+	provider.client = cf.NewClient(append(config.ClientOptions(), provider.clientOptions...)...)
 
 	return provider, nil
 }
