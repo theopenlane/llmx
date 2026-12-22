@@ -45,6 +45,7 @@ type Client struct {
 	accountID     string
 	namespace     string
 	instance      string
+	cleanup       *Cleanup
 	clientOptions []option.RequestOption
 }
 
@@ -90,7 +91,7 @@ func (c *Client) Retrieve(ctx context.Context, req llmx.RetrieveRequest) ([]llmx
 		return nil, fmt.Errorf("%w: %w", ErrRetrieveFailed, err)
 	}
 
-	return passages(resp), nil
+	return c.passages(resp), nil
 }
 
 // searchParams builds the search request for one query
@@ -106,11 +107,16 @@ func (c *Client) searchParams(req llmx.RetrieveRequest) ai_search.NamespaceInsta
 	return params
 }
 
-// passages converts the returned chunks, skipping any without text
-func passages(resp *ai_search.NamespaceInstanceSearchResponse) []llmx.Passage {
+// passages converts the returned chunks, cleaned when cleanup is set, skipping any without text
+func (c *Client) passages(resp *ai_search.NamespaceInstanceSearchResponse) []llmx.Passage {
 	return lo.FilterMap(resp.Chunks, func(chunk ai_search.NamespaceInstanceSearchResponseChunk, _ int) (llmx.Passage, bool) {
 		title, _ := chunk.Item.Metadata[titleKey].(string)
+		passage := llmx.Passage{Text: chunk.Text, SourceURI: chunk.Item.Key, SourceName: title, Score: &chunk.Score}
 
-		return llmx.Passage{Text: chunk.Text, SourceURI: chunk.Item.Key, SourceName: title, Score: &chunk.Score}, chunk.Text != ""
+		if c.cleanup != nil {
+			return c.cleanup.apply(passage)
+		}
+
+		return passage, passage.Text != ""
 	})
 }
