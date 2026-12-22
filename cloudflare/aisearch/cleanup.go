@@ -23,12 +23,8 @@ var (
 
 // Cleanup tidies passages from a website instance, on top of always stripping frontmatter, JSON-LD, Cloudflare link lines and heading permalinks
 type Cleanup struct {
-	// SkipPaths drops passages whose source URL contains any of these, such as index pages that only list links
-	SkipPaths []string
 	// TitleSuffix is trimmed from every source name, such as the site name appended to each page title
 	TitleSuffix string
-	// DropLinePrefixes drops page lines that start with any of these, such as navigation
-	DropLinePrefixes []string
 	// MaxRunes caps each passage's text, 0 keeps it whole
 	MaxRunes int
 }
@@ -42,17 +38,13 @@ func WithCleanup(cleanup Cleanup) Option {
 
 // apply cleans one passage, reporting false when it should be dropped
 func (c Cleanup) apply(p llmx.Passage) (llmx.Passage, bool) {
-	if containsAny(p.SourceURI, c.SkipPaths) {
-		return p, false
-	}
-
 	p.SourceName = strings.TrimSuffix(p.SourceName, c.TitleSuffix)
 	p.Text = c.cleanText(p.Text, siteOrigin(p.SourceURI))
 
 	return p, p.Text != ""
 }
 
-// cleanText strips frontmatter, JSON-LD, permalinks and dropped lines, makes links absolute, and caps the length
+// cleanText strips frontmatter, JSON-LD, permalinks and Cloudflare link lines, makes links absolute, and caps the length
 func (c Cleanup) cleanText(text, origin string) string {
 	text = stripFrontmatter(text)
 	text = schemaBlock.ReplaceAllString(text, "")
@@ -65,7 +57,7 @@ func (c Cleanup) cleanText(text, origin string) string {
 	var lines []string
 
 	for line := range strings.SplitSeq(text, "\n") {
-		if c.dropLine(line) {
+		if cdnLink.MatchString(strings.TrimSpace(line)) {
 			continue
 		}
 
@@ -79,34 +71,6 @@ func (c Cleanup) cleanText(text, origin string) string {
 	}
 
 	return text
-}
-
-// dropLine reports whether a line is page chrome rather than content
-func (c Cleanup) dropLine(line string) bool {
-	trimmed := strings.TrimSpace(line)
-
-	if cdnLink.MatchString(trimmed) {
-		return true
-	}
-
-	for _, prefix := range c.DropLinePrefixes {
-		if strings.HasPrefix(trimmed, prefix) {
-			return true
-		}
-	}
-
-	return false
-}
-
-// containsAny reports whether s contains any of subs
-func containsAny(s string, subs []string) bool {
-	for _, sub := range subs {
-		if strings.Contains(s, sub) {
-			return true
-		}
-	}
-
-	return false
 }
 
 // stripFrontmatter removes a leading YAML frontmatter block

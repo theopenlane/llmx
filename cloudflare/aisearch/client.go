@@ -20,10 +20,6 @@ const (
 	defaultNamespace = "default"
 	// titleKey is the metadata key AI Search stores a crawled page's title under
 	titleKey = "title"
-	// cleanupExtraResults are asked for beyond TopK when cleanup is set, to make up for the passages it drops
-	cleanupExtraResults = 5
-	// maxSearchResults is the most results AI Search returns for one search
-	maxSearchResults = 50
 )
 
 // Config configures the AI Search retriever, its api token needs AI Search read access
@@ -46,7 +42,6 @@ type Client struct {
 	accountID     string
 	namespace     string
 	instance      string
-	cleanup       *Cleanup
 	clientOptions []option.RequestOption
 }
 
@@ -91,42 +86,27 @@ func (c *Client) Retrieve(ctx context.Context, req llmx.RetrieveRequest) ([]llmx
 		return nil, fmt.Errorf("%w: %w", ErrRetrieveFailed, err)
 	}
 
-	passages := c.passages(resp)
-	if req.TopK > 0 && len(passages) > req.TopK {
-		passages = passages[:req.TopK]
-	}
-
-	return passages, nil
+	return passages(resp), nil
 }
 
-// searchParams builds the search request for one query, asking for extra results when cleanup may drop some
+// searchParams builds the search request for one query
 func (c *Client) searchParams(req llmx.RetrieveRequest) ai_search.NamespaceInstanceSearchParams {
 	params := ai_search.NamespaceInstanceSearchParams{AccountID: cf.F(c.accountID), Query: cf.F(req.Query)}
 
 	if req.TopK > 0 {
-		maxResults := req.TopK
-		if c.cleanup != nil {
-			maxResults = min(req.TopK+cleanupExtraResults, maxSearchResults)
-		}
-
 		params.AISearchOptions = cf.F(ai_search.NamespaceInstanceSearchParamsAISearchOptions{
-			Retrieval: cf.F(ai_search.NamespaceInstanceSearchParamsAISearchOptionsRetrieval{MaxNumResults: cf.F(int64(maxResults))}),
+			Retrieval: cf.F(ai_search.NamespaceInstanceSearchParamsAISearchOptionsRetrieval{MaxNumResults: cf.F(int64(req.TopK))}),
 		})
 	}
 
 	return params
 }
 
-// passages converts the returned chunks, cleaned when cleanup is set, skipping any without text
-func (c *Client) passages(resp *ai_search.NamespaceInstanceSearchResponse) []llmx.Passage {
+// passages converts the returned chunks, skipping any without text
+func passages(resp *ai_search.NamespaceInstanceSearchResponse) []llmx.Passage {
 	return lo.FilterMap(resp.Chunks, func(chunk ai_search.NamespaceInstanceSearchResponseChunk, _ int) (llmx.Passage, bool) {
 		title, _ := chunk.Item.Metadata[titleKey].(string)
-		passage := llmx.Passage{Text: chunk.Text, SourceURI: chunk.Item.Key, SourceName: html.UnescapeString(title), Score: &chunk.Score}
 
-		if c.cleanup != nil {
-			return c.cleanup.apply(passage)
-		}
-
-		return passage, passage.Text != ""
+		return llmx.Passage{Text: chunk.Text, SourceURI: chunk.Item.Key, SourceName: html.UnescapeString(title), Score: &chunk.Score}, chunk.Text != ""
 	})
 }

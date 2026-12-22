@@ -106,7 +106,7 @@ func TestRetrieve(t *testing.T) {
 
 	got, err := client.Retrieve(t.Context(), llmx.RetrieveRequest{Query: "map controls", TopK: 2})
 	assert.NilError(t, err)
-	assert.Assert(t, is.Len(got, 2))
+	assert.Assert(t, is.Len(got, 3))
 	assert.Check(t, is.Equal(got[0].Text, "Map a control once."))
 	assert.Check(t, is.Equal(got[0].SourceURI, "https://docs.example/mapping"))
 	assert.Check(t, is.Equal(got[0].SourceName, "Control & Mapping | Openlane"))
@@ -120,22 +120,6 @@ func TestRetrieve(t *testing.T) {
 	assert.Check(t, is.Equal(recorder.path, "/accounts/acct/ai-search/namespaces/default/instances/docs/search"))
 	assert.Check(t, is.Equal(recorder.userAgent, "test-agent"))
 	assert.Check(t, is.Equal(recorder.body["query"], "map controls"))
-}
-
-func TestRetrieveWithCleanup(t *testing.T) {
-	t.Parallel()
-
-	recorder, url := newSearchServer(t)
-
-	client, err := New(testConfig(url), WithCleanup(Cleanup{SkipPaths: []string{"/docs/tags/"}, TitleSuffix: " | Openlane"}))
-	assert.NilError(t, err)
-
-	got, err := client.Retrieve(t.Context(), llmx.RetrieveRequest{Query: "map controls", TopK: 2})
-	assert.NilError(t, err)
-	assert.Assert(t, is.Len(got, 2))
-	assert.Check(t, is.Equal(got[0].SourceName, "Control & Mapping"))
-	assert.Check(t, is.Equal(got[1].SourceName, "Import"))
-	assert.Check(t, is.Equal(recorder.maxResults(), float64(2+cleanupExtraResults)))
 }
 
 func TestRetrieveFailed(t *testing.T) {

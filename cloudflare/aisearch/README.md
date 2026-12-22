@@ -23,20 +23,9 @@ passages, err := retriever.Retrieve(ctx, llmx.RetrieveRequest{Query: "how do I m
 
 Each `Passage` has its `Text`, the `SourceURI` of the item it came from (a page URL for a website instance), the unescaped page `title` metadata as `SourceName` when the item has one, and the AI Search `Score`. Passages with no text are dropped. At most `TopK` passages come back, and `TopK` of 0 keeps the instance's default. A failed request returns `ErrRetrieveFailed`.
 
-## Cleanup
+## Website instances
 
-For a website instance, `WithCleanup` tidies each passage as a crawled page. It always strips frontmatter, schema.org JSON-LD, lines that are only a Cloudflare `/cdn-cgi/` link, and empty heading permalinks, and makes site-relative links absolute. The `Cleanup` fields add site rules:
-
-```go
-retriever, err := aisearch.New(config, aisearch.WithCleanup(aisearch.Cleanup{
-	SkipPaths:        []string{"/docs/tags/"},
-	TitleSuffix:      " | Openlane",
-	DropLinePrefixes: []string{"On this page"},
-	MaxRunes:         2000,
-}))
-```
-
-Passages left empty, or whose URL contains a `SkipPaths` entry, are dropped. With cleanup on, the search asks for a few extra results so it can still return `TopK` passages after dropping some. `MaxRunes` cuts long text with `llmx.Truncate`, which closes a code block it cuts into.
+Passages come back as AI Search indexed them. To keep index pages and site navigation out, set the instance's path filter exclude rules (e.g. `**/docs/tags/**`) and a content selector for the page body (e.g. `.theme-doc-markdown` for Docusaurus), then fully re-index. Chunk size is set on the instance too.
 
 The SDK's retries are off, the same as the Workers AI provider, so the caller decides whether to retry.
 
