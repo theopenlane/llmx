@@ -5,6 +5,7 @@ import (
 
 	"google.golang.org/genproto/googleapis/rpc/code"
 	"gotest.tools/v3/assert"
+	is "gotest.tools/v3/assert/cmp"
 )
 
 func TestIsRetryableStatus(t *testing.T) {
@@ -27,7 +28,7 @@ func TestIsRetryableStatus(t *testing.T) {
 		t.Run(tt.status, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Check(t, isRetryableStatus(tt.status) == tt.want)
+			assert.Check(t, is.Equal(isRetryableStatus(tt.status), tt.want))
 		})
 	}
 }

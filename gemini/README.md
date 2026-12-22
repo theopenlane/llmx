@@ -22,6 +22,7 @@ provider, err := gemini.New(ctx, gemini.Config{
 	gemini.WithSystemInstruction("You extract structured data from audit reports"),
 	gemini.WithTemperature(0.2),
 	gemini.WithMaxOutputTokens(8192),
+	gemini.WithThinkingBudget(0),
 )
 ```
 
@@ -64,7 +65,7 @@ for chunk, err := range provider.Stream(ctx, req) {
 
 ## Structured output
 
-`ResponseSchema` takes a json schema document as `json.RawMessage`, written by hand or generated from a Go type with any schema library:
+`ResponseSchema` takes a json schema document as `json.RawMessage`, written by hand or generated from a Go type with `jsonx.SchemaFrom` from `github.com/theopenlane/utils/jsonx`. A malformed schema returns `llmx.ErrSchemaInvalid`:
 
 ```go
 type Summary struct {
@@ -72,14 +73,9 @@ type Summary struct {
 	Points []string `json:"points"`
 }
 
-schema, err := json.Marshal(jsonschema.Reflect(&Summary{}))
-if err != nil {
-	return err
-}
-
 response, err := llmx.Generate(ctx, provider, llmx.GenerateRequest{
 	Messages:       []llmx.Message{llmx.UserMessage(llmx.TextPart("Summarize this release"))},
-	ResponseSchema: schema,
+	ResponseSchema: jsonx.SchemaFrom[Summary](),
 })
 
 var summary Summary
@@ -90,7 +86,7 @@ Set `JSON: true` instead to ask for json without a schema.
 
 ## Documents
 
-On the Gemini Developer API the content goes through the files api, on Vertex AI it travels inline. Release the document when done either way:
+On the Gemini Developer API the content goes through the files api and `Upload` waits until the file finishes processing, returning `ErrUploadFailed` if it fails. On Vertex AI it travels inline, capped at 20 MiB, and a larger document returns `ErrDocumentTooLarge`. Release the document when done either way, with a context that outlives a cancelled request:
 
 ```go
 pdf, err := os.Open("report.pdf")
@@ -103,7 +99,7 @@ doc, err := provider.Upload(ctx, pdf, "application/pdf")
 if err != nil {
 	return err
 }
-defer doc.Release(ctx)
+defer doc.Release(context.WithoutCancel(ctx))
 
 response, err := llmx.Generate(ctx, provider, llmx.GenerateRequest{
 	Messages: []llmx.Message{llmx.UserMessage(llmx.DocumentPart(doc), llmx.TextPart("List the controls in this report"))},
@@ -131,6 +127,7 @@ response, err := llmx.Generate(ctx, provider, llmx.GenerateRequest{
 ```
 
 - A request against a cache does not resend the system instruction, the cache already holds it
+- Tools work the same way: set `CacheRequest.Tools`, since a cached request that offers tools returns `llmx.ErrToolsWithCache`
 - A cache is bound to one model. Set `CacheRequest.Model` when the generations will override `Model`, and keep them the same
 - `DeleteCache` on a cache that already expired returns nil
 
@@ -138,14 +135,22 @@ response, err := llmx.Generate(ctx, provider, llmx.GenerateRequest{
 
 ```go
 temperature := float32(0.7)
+thinkingBudget := int32(1024)
 
 response, err := llmx.Generate(ctx, provider, llmx.GenerateRequest{
 	Messages:        []llmx.Message{llmx.UserMessage(llmx.TextPart("Suggest three names"))},
 	Model:           fastModel,
 	Temperature:     &temperature,
 	MaxOutputTokens: 256,
+	ThinkingBudget:  &thinkingBudget,
 })
 ```
+
+`ThinkingBudget` is sent as Gemini's thinking config: 0 turns thinking off, -1 lets the model decide, and nil keeps the provider's `WithThinkingBudget` or the model's default.
+
+## Tool calling
+
+`Tools` are sent as function declarations, with each tool's `Parameters` as its json schema. Function calls come back as `ToolCalls`, with Gemini's thought signature in `Signature`, which `Response.Message()` sends back with the call. A `ToolResult` is sent as a function response under `output`, or under `error` when `IsError` is set. Gemini does not take tools on a request that names a cache, so that returns `llmx.ErrToolsWithCache`.
 
 ## Retries
 

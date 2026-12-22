@@ -6,8 +6,10 @@
 
 ```go
 provider, err := cloudflare.New(cloudflare.Config{
-	AccountID: os.Getenv("CLOUDFLARE_ACCOUNT_ID"),
-	APIKey:    os.Getenv("CLOUDFLARE_API_TOKEN"),
+	Credentials: cloudflare.Credentials{
+		AccountID: os.Getenv("CLOUDFLARE_ACCOUNT_ID"),
+		APIKey:    os.Getenv("CLOUDFLARE_API_TOKEN"),
+	},
 },
 	cloudflare.WithModel("@cf/google/gemma-4-26b-a4b-it"),
 	cloudflare.WithSystemInstruction("Be brief"),
@@ -80,7 +82,7 @@ response, err := llmx.Generate(ctx, provider, llmx.GenerateRequest{
 
 ## Unsupported input
 
-A document part returns `ErrDocumentsUnsupported` and a request naming a cache returns `ErrCacheUnsupported`. Both come back from `Stream` before any request is sent, and `Classify` marks them as not worth retrying.
+A document part returns `ErrDocumentsUnsupported`, a request naming a cache returns `ErrCacheUnsupported`, a request offering tools returns `llmx.ErrToolsUnsupported`, and a nonzero `ThinkingBudget` returns `llmx.ErrThinkingUnsupported` (a budget of 0, thinking off, is accepted). A malformed `ResponseSchema` returns `llmx.ErrSchemaInvalid`. They come back from `Stream` before any request is sent, and `Classify` marks them as not worth retrying.
 
 ## Retries
 

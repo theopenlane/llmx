@@ -1,32 +1,53 @@
 package cloudflare
 
 import (
+	"cmp"
+
 	cf "github.com/cloudflare/cloudflare-go/v7"
 	"github.com/cloudflare/cloudflare-go/v7/option"
+
+	"github.com/theopenlane/llmx"
 )
 
 const (
 	// defaultModel is the Workers AI model used when none is configured
 	defaultModel = "@cf/google/gemma-4-26b-a4b-it"
-	// defaultTemperature keeps output close to the input rather than inventive
-	defaultTemperature = 0.1
 	// defaultMaxOutputTokens caps one response
 	defaultMaxOutputTokens = int32(4096)
 )
 
-// Config configures the Cloudflare provider
-type Config struct {
-	// AccountID is the Cloudflare account Workers AI runs under
+// Credentials are the Cloudflare account and api token every Cloudflare client in llmx calls with
+type Credentials struct {
+	// AccountID is the Cloudflare account the calls run under
 	AccountID string `json:"accountid" koanf:"accountid" jsonschema:"description=Cloudflare account ID"`
-	// APIKey is a Cloudflare api token with Workers AI access
-	APIKey string `json:"apikey" koanf:"apikey" jsonschema:"description=Cloudflare API token with Workers AI access" sensitive:"true"`
+	// APIKey is a Cloudflare api token with access to the product being called
+	APIKey string `json:"apikey" koanf:"apikey" jsonschema:"description=Cloudflare API token" sensitive:"true"`
 	// BaseURL overrides the Cloudflare api endpoint, the public api when empty
 	BaseURL string `json:"baseurl" koanf:"baseurl" jsonschema:"description=Cloudflare API endpoint override"`
 }
 
-// Provisioned reports whether the config has the minimum required fields to make Workers AI calls
-func (c Config) Provisioned() bool {
+// Provisioned reports whether the account id and api key are set
+func (c Credentials) Provisioned() bool {
 	return c.AccountID != "" && c.APIKey != ""
+}
+
+// Config configures the Cloudflare provider
+type Config struct {
+	Credentials `koanf:",squash"`
+	// Model is the Workers AI model generations run against, WithModel overrides it
+	Model string `json:"model" koanf:"model" jsonschema:"description=Workers AI model,default=@cf/google/gemma-4-26b-a4b-it" default:"@cf/google/gemma-4-26b-a4b-it"`
+}
+
+// ClientOptions are the Cloudflare sdk options for the token and endpoint, with sdk retries off
+func (c Credentials) ClientOptions() []option.RequestOption {
+	// retries are left to the caller through Classify, matching the other providers
+	opts := []option.RequestOption{option.WithAPIToken(c.APIKey), option.WithMaxRetries(0)}
+
+	if c.BaseURL != "" {
+		opts = append(opts, option.WithBaseURL(c.BaseURL))
+	}
+
+	return opts
 }
 
 // Provider runs llmx generations against Workers AI
@@ -43,7 +64,7 @@ type Provider struct {
 // Option configures a Provider
 type Option func(*Provider)
 
-// WithModel sets the Workers AI model used for content generation, an empty model keeps the default
+// WithModel sets the Workers AI model used for content generation over the config's, an empty model keeps the config's
 func WithModel(model string) Option {
 	return func(p *Provider) {
 		if model != "" {
@@ -88,8 +109,8 @@ func New(config Config, opts ...Option) (*Provider, error) {
 
 	provider := &Provider{
 		accountID:       config.AccountID,
-		model:           defaultModel,
-		temperature:     defaultTemperature,
+		model:           cmp.Or(config.Model, defaultModel),
+		temperature:     llmx.DefaultTemperature,
 		maxOutputTokens: defaultMaxOutputTokens,
 	}
 
@@ -97,14 +118,7 @@ func New(config Config, opts ...Option) (*Provider, error) {
 		opt(provider)
 	}
 
-	// retries are left to the caller through Classify, matching the other providers
-	clientOpts := []option.RequestOption{option.WithAPIToken(config.APIKey), option.WithMaxRetries(0)}
-
-	if config.BaseURL != "" {
-		clientOpts = append(clientOpts, option.WithBaseURL(config.BaseURL))
-	}
-
-	provider.client = cf.NewClient(append(clientOpts, provider.clientOptions...)...)
+	provider.client = cf.NewClient(append(config.ClientOptions(), provider.clientOptions...)...)
 
 	return provider, nil
 }

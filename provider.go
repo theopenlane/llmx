@@ -3,6 +3,7 @@ package llmx
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"iter"
 	"time"
@@ -34,9 +35,13 @@ const (
 	PartDocument
 	// PartBytes carries inline Data of MIMEType, sent without an upload
 	PartBytes
+	// PartToolCall carries a ToolCall from an earlier model turn
+	PartToolCall
+	// PartToolResult carries the ToolResult of a call
+	PartToolResult
 )
 
-// Part is one piece of a message, build it with TextPart, DocumentPart, or BytesPart
+// Part is one piece of a message, build it with TextPart, DocumentPart, BytesPart, ToolCallPart, or ToolResultPart
 type Part struct {
 	// Kind says which field carries the content
 	Kind PartKind
@@ -48,6 +53,10 @@ type Part struct {
 	Data []byte
 	// MIMEType is the type of a bytes part, such as application/pdf or image/png
 	MIMEType string
+	// ToolCall is the content of a tool call part
+	ToolCall *ToolCall
+	// ToolResult is the content of a tool result part
+	ToolResult *ToolResult
 }
 
 // TextPart returns a part holding text
@@ -88,7 +97,12 @@ type CacheRequest struct {
 	SystemInstruction string
 	// TTL is how long the cache lives, zero leaves the provider default
 	TTL time.Duration
+	// Tools are stored with the cache, a generation against it may not offer its own
+	Tools []Tool
 }
+
+// DefaultTemperature is every provider's sampling temperature when none is configured, low to keep output close to the input
+const DefaultTemperature = float32(0.1)
 
 // GenerateRequest is one generation: what to send the model and what shape to return
 type GenerateRequest struct {
@@ -104,10 +118,47 @@ type GenerateRequest struct {
 	Cache string
 	// Model overrides the provider's model for this request, and must match the cache's model when Cache is set
 	Model string
-	// Temperature overrides the provider's sampling temperature for this request
+	// Temperature overrides the provider's sampling temperature for this request, DefaultTemperature when unset
 	Temperature *float32
 	// MaxOutputTokens overrides the provider's response token cap for this request
 	MaxOutputTokens int32
+	// ThinkingBudget overrides the provider's thinking token budget, 0 turns thinking off and -1 lets the model decide, a provider without thinking rejects any other value
+	ThinkingBudget *int32
+	// Tools are the functions the model may call, its response then carries ToolCalls instead of or alongside text
+	Tools []Tool
+}
+
+// Validate checks the request's cache conflicts and json schemas, so a bad request fails once instead of on every retry
+func (r GenerateRequest) Validate() error {
+	if r.Cache != "" && r.SystemInstruction != "" {
+		return ErrSystemWithCache
+	}
+
+	if r.Cache != "" && len(r.Tools) > 0 {
+		return ErrToolsWithCache
+	}
+
+	if len(r.ResponseSchema) > 0 && !json.Valid(r.ResponseSchema) {
+		return fmt.Errorf("%w: response schema", ErrSchemaInvalid)
+	}
+
+	return validateTools(r.Tools)
+}
+
+// Validate checks the cache's tool schemas, so a malformed one fails with ErrSchemaInvalid before the cache is created
+func (r CacheRequest) Validate() error {
+	return validateTools(r.Tools)
+}
+
+// validateTools checks each tool's parameters schema
+func validateTools(tools []Tool) error {
+	for _, tool := range tools {
+		if len(tool.Parameters) > 0 && !json.Valid(tool.Parameters) {
+			return fmt.Errorf("%w: parameters of %s", ErrSchemaInvalid, tool.Name)
+		}
+	}
+
+	return nil
 }
 
 // FinishReason is why the model stopped generating
@@ -140,6 +191,8 @@ type Usage struct {
 type Chunk struct {
 	// Text is the response text in this chunk
 	Text string
+	// ToolCalls are the tool calls the model made in this chunk
+	ToolCalls []ToolCall
 	// FinishReason is set on the chunk that ends the response
 	FinishReason FinishReason
 	// Usage is set when the provider reports token counts, usually on the last chunk

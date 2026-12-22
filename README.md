@@ -11,13 +11,14 @@ Provider-neutral seams for talking to model backends, plus the clients that impl
 
 | Package | What it does |
 | --- | --- |
-| `llmx` | `Generator`, `Uploader`, `Cacher`, `Provider`, and `Screener` interfaces, their request and result types, and `Generate` |
+| `llmx` | `Generator`, `Uploader`, `Cacher`, `Provider`, `Screener`, and `Retriever` interfaces, their request and result types, and `Generate` |
 | [`llmx/gemini`](gemini/README.md) | `llmx.Provider` backed by Gemini, on the Gemini Developer API or Vertex AI |
 | [`llmx/gemini/modelarmor`](gemini/modelarmor/README.md) | `llmx.Screener` backed by Google Cloud Model Armor |
+| [`llmx/gemini/vertexrag`](gemini/vertexrag/README.md) | `llmx.Retriever` backed by a Vertex AI RAG Engine corpus |
 | [`llmx/cloudflare`](cloudflare/README.md) | `llmx.Generator` backed by Cloudflare Workers AI through its OpenAI compatible endpoint |
-| [`llmx/mock`](mock/README.md) | In-memory provider and screener that record every call, for tests |
+| [`llmx/mock`](mock/README.md) | In-memory provider, screener, and retriever that record every call, for tests |
 
-Each package README has worked examples: setup, generating, streaming, structured output, and handling retries.
+The gemini and cloudflare READMEs have worked examples: setup, generating, streaming, structured output, and handling retries. The others cover setup and their one call.
 
 ## Interfaces
 
@@ -28,7 +29,9 @@ Each backend implements only what it supports:
 - `Cacher` holds messages on the provider side so repeated generations do not resend them
 - `Provider` is all three, for callers like `docextract` that need uploads and caching
 
-`Screener` checks an untrusted document before any provider receives it and returns a `Verdict` of blocking, skipped, and reported filters.
+`Screener` checks an untrusted part, prompt text or a document, before any provider receives it and returns a `Verdict` of blocking, skipped, and reported filters.
+
+`Retriever` finds the passages of a corpus that match a query, most relevant first, so a generation can be grounded in them. Each `Passage` carries its text, source, and score.
 
 `RetryableStatus` and `ContextDone` are the shared rules every provider's `Classify` follows: 408, 429, and 5xx gateway statuses are transient, and a cancelled or expired context is never retried.
 
@@ -37,8 +40,37 @@ A `GenerateRequest` is a list of `Message`s, each a role and `Part`s. Build part
 A request can also:
 
 - set a `ResponseSchema` as a json schema document (`json.RawMessage`), or ask for `JSON` without one
-- override the provider's `SystemInstruction`, `Model`, `Temperature`, and `MaxOutputTokens`
+- override the provider's `SystemInstruction`, `Model`, `Temperature`, `MaxOutputTokens`, and `ThinkingBudget`
 - name a `Cache`, in which case the system instruction comes from the cache and overriding it returns `ErrSystemWithCache`
+- offer `Tools` the model may call, each a name, description, and json schema of its arguments
+
+### Tool calling
+
+When a request offers tools, the `Response` may carry `ToolCalls` instead of, or alongside, text. Run them, then send the model's turn and the results back until it answers without calling a tool:
+
+```go
+messages := []llmx.Message{llmx.UserMessage(llmx.TextPart("How many open risks do we have?"))}
+
+for {
+	response, err := llmx.Generate(ctx, provider, llmx.GenerateRequest{Messages: messages, Tools: tools})
+	if err != nil {
+		return "", err
+	}
+
+	if len(response.ToolCalls) == 0 {
+		return response.Text, nil
+	}
+
+	results := make([]llmx.ToolResult, 0, len(response.ToolCalls))
+	for _, call := range response.ToolCalls {
+		results = append(results, runTool(ctx, call))
+	}
+
+	messages = append(messages, response.Message(), llmx.ToolResultMessage(results...))
+}
+```
+
+`response.Message()` keeps each call's `Signature`, which Gemini requires back with the call. A tool's `Content` is json, and `IsError` marks a failed run so the model can recover. Tool arguments or results that are not valid json return `ErrToolPayload`, tools on a cached request return `ErrToolsWithCache`, and a provider without tool calling returns `ErrToolsUnsupported`.
 
 `llmx.Generate` runs one generation and collects the stream into a `Response`:
 
@@ -63,9 +95,11 @@ provider, err := gemini.New(ctx, gemini.Config{
 )
 ```
 
-- `Config` holds connection settings only: `Backend` is `gemini` (api key) or `vertex` (Google Cloud credentials), defaulting to `gemini`
+- `Config` holds connection settings and the model: `Backend` is `gemini` (api key) or `vertex` (Google Cloud credentials), defaulting to `gemini`
 - `Config.Provisioned()` reports whether the config has enough to make calls, useful for disabling a feature at startup
-- `WithModel`, `WithSystemInstruction`, `WithTemperature`, and `WithMaxOutputTokens` set the provider defaults, an empty model or instruction keeps the default
+- `Config.Model` sets the model from config, and `WithModel` overrides it in code
+- `WithModel`, `WithSystemInstruction`, `WithTemperature`, `WithMaxOutputTokens`, and `WithThinkingBudget` set the provider defaults, an empty model or instruction keeps the default
+- `WithThinkingBudget(0)` turns thinking off, `-1` lets the model decide, and leaving it unset keeps the model's default
 
 ## Model Armor
 
@@ -73,12 +107,12 @@ provider, err := gemini.New(ctx, gemini.Config{
 screener, err := modelarmor.NewScreener(ctx, "projects/<project>/locations/<location>/templates/<template>")
 ```
 
-An empty template returns a nil screener, so screening stays off without a separate check. Sensitive data matches are reported, every other filter match blocks the document.
+An empty template returns a nil screener, so screening stays off without a separate check. Sensitive data matches are reported, every other filter match blocks the part.
 
 ## Cloudflare
 
 ```go
-provider, err := cloudflare.New(cloudflare.Config{AccountID: accountID, APIKey: token},
+provider, err := cloudflare.New(cloudflare.Config{Credentials: cloudflare.Credentials{AccountID: accountID, APIKey: token}},
 	cloudflare.WithModel("@cf/google/gemma-4-26b-a4b-it"),
 	cloudflare.WithSystemInstruction("Be brief"),
 )

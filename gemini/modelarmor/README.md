@@ -1,6 +1,6 @@
 # modelarmor
 
-`llmx.Screener` backed by Google Cloud Model Armor. It checks an untrusted pdf before any model sees it.
+`llmx.Screener` backed by Google Cloud Model Armor. It checks untrusted prompt text or a document before any model sees it.
 
 ## Setup
 
@@ -11,9 +11,15 @@ screener, err := modelarmor.NewScreener(ctx, os.Getenv("MODEL_ARMOR_TEMPLATE"))
 if err != nil {
 	return err
 }
+
+if screener != nil {
+	defer screener.Close()
+}
 ```
 
-An empty template returns a nil screener, so screening can be left off by config without a separate check. Use `modelarmor.New` instead when a template is required, it returns `ErrTemplateInvalid` for anything that is not `projects/<project>/locations/<location>/templates/<template>`. Call `Close` on the client from `New` when done.
+An empty template returns a nil screener, so screening can be left off by config without a separate check. The screener holds a connection, so `Close` it when done. Use `modelarmor.New` instead when a template is required, it returns `ErrTemplateInvalid` for anything that is not `projects/<project>/locations/<location>/templates/<template>`.
+
+Screening fails closed: unless Model Armor reports that every filter ran, `Screen` returns `ErrScreenIncomplete` rather than a clean verdict.
 
 ## Screen a document
 
@@ -23,7 +29,7 @@ if err != nil {
 	return err
 }
 
-verdict, err := screener.Screen(ctx, data)
+verdict, err := screener.Screen(ctx, llmx.BytesPart(data, llmx.MIMETypePDF))
 if err != nil {
 	return err
 }
@@ -45,3 +51,30 @@ if len(verdict.Reported) > 0 {
 - A blocking filter that did not run is listed in `Skipped` rather than treated as clean
 - Sensitive data matches are only reported, since reports legitimately contain it
 - When Model Armor runs only some filters or none, `Screen` returns `ErrScreenIncomplete` instead of a verdict
+
+## Screen prompt text
+
+A text part is screened as text, with the same blocking, skipped, and reported rules:
+
+```go
+verdict, err := screener.Screen(ctx, llmx.TextPart(prompt))
+if err != nil {
+	return err
+}
+
+if verdict.Blocked {
+	return fmt.Errorf("prompt rejected by %v", verdict.Filters)
+}
+```
+
+## Supported parts
+
+| Part | Sent as |
+| --- | --- |
+| `llmx.TextPart` | text |
+| `llmx.BytesPart` with `application/pdf` | PDF |
+| `llmx.BytesPart` with a docx, xlsx, or pptx mime type | Word, Excel, or PowerPoint document |
+| `llmx.BytesPart` with `text/plain` or `text/csv` | TXT or CSV |
+| `llmx.BytesPart` with any `image/*` type | image |
+
+Any other part returns `llmx.ErrUnsupportedPart` without calling Model Armor.

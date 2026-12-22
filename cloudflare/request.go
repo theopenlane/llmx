@@ -1,8 +1,12 @@
 package cloudflare
 
 import (
+	"cmp"
 	"encoding/json"
 	"strings"
+
+	"github.com/cloudflare/cloudflare-go/v7/ai"
+	"github.com/samber/lo"
 
 	"github.com/theopenlane/llmx"
 )
@@ -78,34 +82,35 @@ func (p *Provider) buildRequest(req llmx.GenerateRequest) (chatRequest, error) {
 		return chatRequest{}, ErrCacheUnsupported
 	}
 
+	if len(req.Tools) > 0 {
+		return chatRequest{}, llmx.ErrToolsUnsupported
+	}
+
+	// a zero budget asks for no thinking, which this provider already gives
+	if lo.FromPtr(req.ThinkingBudget) != 0 {
+		return chatRequest{}, llmx.ErrThinkingUnsupported
+	}
+
+	if err := req.Validate(); err != nil {
+		return chatRequest{}, err
+	}
+
 	body := chatRequest{
-		Model:         p.model,
+		Model:         cmp.Or(req.Model, p.model),
 		Stream:        true,
 		StreamOptions: &streamOptions{IncludeUsage: true},
-		Temperature:   p.temperature,
-		MaxTokens:     p.maxOutputTokens,
-	}
-
-	if req.Model != "" {
-		body.Model = req.Model
-	}
-
-	if req.Temperature != nil {
-		body.Temperature = *req.Temperature
-	}
-
-	if req.MaxOutputTokens > 0 {
-		body.MaxTokens = req.MaxOutputTokens
+		Temperature:   lo.FromPtrOr(req.Temperature, p.temperature),
+		MaxTokens:     cmp.Or(req.MaxOutputTokens, p.maxOutputTokens),
 	}
 
 	switch {
 	case len(req.ResponseSchema) > 0:
 		body.ResponseFormat = &responseFormat{
-			Type:       "json_schema",
+			Type:       string(ai.AIRunParamsBodyTextGenerationResponseFormatTypeJsonSchema),
 			JSONSchema: &jsonSchemaFormat{Name: responseSchemaName, Schema: req.ResponseSchema, Strict: true},
 		}
 	case req.JSON:
-		body.ResponseFormat = &responseFormat{Type: "json_object"}
+		body.ResponseFormat = &responseFormat{Type: string(ai.AIRunParamsBodyTextGenerationResponseFormatTypeJsonObject)}
 	}
 
 	// Workers AI json mode does not support streaming, so a json request returns one whole completion
@@ -114,10 +119,7 @@ func (p *Provider) buildRequest(req llmx.GenerateRequest) (chatRequest, error) {
 		body.StreamOptions = nil
 	}
 
-	system := p.systemInstruction
-	if req.SystemInstruction != "" {
-		system = req.SystemInstruction
-	}
+	system := cmp.Or(req.SystemInstruction, p.systemInstruction)
 
 	if system != "" {
 		body.Messages = append(body.Messages, chatMessage{Role: roleSystem, Content: system})
@@ -153,6 +155,8 @@ func chatMessageFrom(message llmx.Message) (chatMessage, bool, error) {
 			}
 		case llmx.PartBytes:
 			return chatMessage{}, false, ErrDocumentsUnsupported
+		case llmx.PartToolCall, llmx.PartToolResult:
+			return chatMessage{}, false, llmx.ErrToolsUnsupported
 		default:
 			return chatMessage{}, false, llmx.ErrUnsupportedPart
 		}

@@ -6,6 +6,7 @@ import (
 
 	"google.golang.org/genai"
 	"gotest.tools/v3/assert"
+	is "gotest.tools/v3/assert/cmp"
 )
 
 func TestNewAppliesDefaults(t *testing.T) {
@@ -28,6 +29,19 @@ func TestNewAppliesDefaults(t *testing.T) {
 		{
 			name:            "configured model is kept",
 			config:          Config{APIKey: "key"},
+			opts:            []Option{WithModel("gemini-custom")},
+			expectedModel:   "gemini-custom",
+			expectedBackend: genai.BackendGeminiAPI,
+		},
+		{
+			name:            "config model is used",
+			config:          Config{APIKey: "key", Model: "gemini-config"},
+			expectedModel:   "gemini-config",
+			expectedBackend: genai.BackendGeminiAPI,
+		},
+		{
+			name:            "option model overrides the config",
+			config:          Config{APIKey: "key", Model: "gemini-config"},
 			opts:            []Option{WithModel("gemini-custom")},
 			expectedModel:   "gemini-custom",
 			expectedBackend: genai.BackendGeminiAPI,
@@ -56,9 +70,11 @@ func TestNewAppliesDefaults(t *testing.T) {
 			provider, err := New(context.Background(), tt.config, tt.opts...)
 
 			assert.NilError(t, err)
-			assert.Check(t, provider.Model() == tt.expectedModel)
-			assert.Check(t, provider.backend == tt.expectedBackend)
-			assert.Check(t, (provider.systemInstruction != nil) == tt.expectedSystem)
+			assert.Check(t, is.Equal(provider.Model(), tt.expectedModel))
+			assert.Check(t, is.Equal(provider.backend, tt.expectedBackend))
+			assert.Check(t, is.Equal(provider.systemInstruction != nil, tt.expectedSystem))
+			assert.Check(t, is.Equal(provider.maxInlineBytes, int64(defaultMaxInlineBytes)))
+			assert.Check(t, is.Equal(provider.filePollInterval, defaultFilePollInterval))
 		})
 	}
 }
@@ -66,7 +82,7 @@ func TestNewAppliesDefaults(t *testing.T) {
 func TestNewRejectsUnprovisionedConfig(t *testing.T) {
 	_, err := New(context.Background(), Config{Backend: BackendVertex, Project: "project"})
 
-	assert.ErrorIs(t, err, ErrConfigInvalid)
+	assert.Check(t, is.ErrorIs(err, ErrConfigInvalid))
 }
 
 func TestBackendGenAI(t *testing.T) {
@@ -85,7 +101,7 @@ func TestBackendGenAI(t *testing.T) {
 		t.Run(string(tt.backend), func(t *testing.T) {
 			t.Parallel()
 
-			assert.Check(t, tt.backend.GenAI() == tt.expected)
+			assert.Check(t, is.Equal(tt.backend.GenAI(), tt.expected))
 		})
 	}
 }
@@ -109,7 +125,7 @@ func TestConfigProvisioned(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Check(t, tt.config.Provisioned() == tt.expected)
+			assert.Check(t, is.Equal(tt.config.Provisioned(), tt.expected))
 		})
 	}
 }

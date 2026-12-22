@@ -1,12 +1,14 @@
 package gemini
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"iter"
 	"net/http"
+	"time"
 
 	"google.golang.org/genai"
 
@@ -39,12 +41,7 @@ func (d *document) Release(ctx context.Context) {
 // Upload prepares the content for the configured backend, inline on Vertex AI since it has no files api
 func (p *Provider) Upload(ctx context.Context, r io.Reader, mimeType string) (llmx.Document, error) {
 	if p.backend == genai.BackendVertexAI {
-		data, err := io.ReadAll(r)
-		if err != nil {
-			return nil, err
-		}
-
-		return &document{client: p.client, part: genai.NewPartFromBytes(data, mimeType)}, nil
+		return p.inlineDocument(r, mimeType)
 	}
 
 	uploaded, err := p.client.Files.Upload(ctx, r, &genai.UploadFileConfig{MIMEType: mimeType})
@@ -52,11 +49,61 @@ func (p *Provider) Upload(ctx context.Context, r io.Reader, mimeType string) (ll
 		return nil, err
 	}
 
-	return &document{
-		client: p.client,
-		part:   genai.NewPartFromURI(uploaded.URI, uploaded.MIMEType),
-		file:   uploaded,
-	}, nil
+	doc := &document{client: p.client, file: uploaded}
+
+	active, err := p.waitActive(ctx, uploaded)
+	if err != nil {
+		doc.Release(context.WithoutCancel(ctx))
+
+		return nil, err
+	}
+
+	doc.file = active
+	doc.part = genai.NewPartFromURI(active.URI, active.MIMEType)
+
+	return doc, nil
+}
+
+// inlineDocument reads the content to send inline, failing when it is over the inline size limit
+func (p *Provider) inlineDocument(r io.Reader, mimeType string) (llmx.Document, error) {
+	data, err := io.ReadAll(io.LimitReader(r, p.maxInlineBytes+1))
+	if err != nil {
+		return nil, err
+	}
+
+	if int64(len(data)) > p.maxInlineBytes {
+		return nil, fmt.Errorf("%w: over %d bytes", ErrDocumentTooLarge, p.maxInlineBytes)
+	}
+
+	return &document{client: p.client, part: genai.NewPartFromBytes(data, mimeType)}, nil
+}
+
+// waitActive polls an uploaded file until the files api finishes processing it, a model rejects a file still processing
+func (p *Provider) waitActive(ctx context.Context, file *genai.File) (*genai.File, error) {
+	ticker := time.NewTicker(p.filePollInterval)
+	defer ticker.Stop()
+
+	for {
+		switch file.State {
+		case genai.FileStateActive, genai.FileStateUnspecified, "":
+			return file, nil
+		case genai.FileStateFailed:
+			return nil, fmt.Errorf("%w: %s", ErrUploadFailed, file.Name)
+		}
+
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-ticker.C:
+		}
+
+		var err error
+
+		file, err = p.client.Files.Get(ctx, file.Name, nil)
+		if err != nil {
+			return nil, err
+		}
+	}
 }
 
 // CreateCache stores the messages against the request's model, or the provider's when it names none
@@ -66,10 +113,15 @@ func (p *Provider) CreateCache(ctx context.Context, req llmx.CacheRequest) (stri
 		return "", err
 	}
 
+	if err := req.Validate(); err != nil {
+		return "", err
+	}
+
 	cache, err := p.client.Caches.Create(ctx, p.modelFor(req.Model), &genai.CreateCachedContentConfig{
 		TTL:               req.TTL,
 		Contents:          contents,
 		SystemInstruction: p.systemContent(req.SystemInstruction),
+		Tools:             functionTools(req.Tools),
 	})
 	if err != nil {
 		return "", err
@@ -94,8 +146,8 @@ func (p *Provider) DeleteCache(ctx context.Context, name string) error {
 // Stream runs one generation, yielding each response chunk as it arrives
 func (p *Provider) Stream(ctx context.Context, req llmx.GenerateRequest) iter.Seq2[llmx.Chunk, error] {
 	return func(yield func(llmx.Chunk, error) bool) {
-		if req.Cache != "" && req.SystemInstruction != "" {
-			yield(llmx.Chunk{}, llmx.ErrSystemWithCache)
+		if err := req.Validate(); err != nil {
+			yield(llmx.Chunk{}, err)
 
 			return
 		}
@@ -127,8 +179,7 @@ func (p *Provider) Stream(ctx context.Context, req llmx.GenerateRequest) iter.Se
 
 // Classify reports whether an error warrants another attempt, retrying transport failures with no api error
 func (p *Provider) Classify(err error) llmx.Disposition {
-	if llmx.ContextDone(err) || errors.Is(err, ErrPromptBlocked) || errors.Is(err, ErrForeignDocument) ||
-		errors.Is(err, llmx.ErrUnsupportedPart) || errors.Is(err, llmx.ErrSystemWithCache) {
+	if llmx.Permanent(err, ErrPromptBlocked, ErrForeignDocument, ErrDocumentTooLarge, ErrUploadFailed) {
 		return llmx.Disposition{}
 	}
 
@@ -150,11 +201,7 @@ func (p *Provider) Classify(err error) llmx.Disposition {
 
 // modelFor returns the requested model, or the provider's when the request names none
 func (p *Provider) modelFor(model string) string {
-	if model != "" {
-		return model
-	}
-
-	return p.model
+	return cmp.Or(model, p.model)
 }
 
 // promptBlocked returns ErrPromptBlocked with the reason when Gemini refused the prompt and sent no candidates
