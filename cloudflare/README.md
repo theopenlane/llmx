@@ -6,8 +6,10 @@
 
 ```go
 provider, err := cloudflare.New(cloudflare.Config{
-	AccountID: os.Getenv("CLOUDFLARE_ACCOUNT_ID"),
-	APIKey:    os.Getenv("CLOUDFLARE_API_TOKEN"),
+	Credentials: cloudflare.Credentials{
+		AccountID: os.Getenv("CLOUDFLARE_ACCOUNT_ID"),
+		APIKey:    os.Getenv("CLOUDFLARE_API_TOKEN"),
+	},
 },
 	cloudflare.WithModel("@cf/google/gemma-4-26b-a4b-it"),
 	cloudflare.WithSystemInstruction("Be brief"),

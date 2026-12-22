@@ -28,7 +28,7 @@ const (
 
 // Config configures the AI Search retriever, its api token needs AI Search read access
 type Config struct {
-	cloudflare.Config `koanf:",squash"`
+	cloudflare.Credentials `koanf:",squash"`
 	// Namespace is the AI Search namespace the instance is in, default when empty
 	Namespace string `json:"namespace" koanf:"namespace" jsonschema:"description=AI Search namespace, default when empty"`
 	// Instance is the AI Search instance to search
@@ -37,7 +37,7 @@ type Config struct {
 
 // Provisioned reports whether the config has the minimum required fields to search
 func (c Config) Provisioned() bool {
-	return c.Config.Provisioned() && c.Instance != ""
+	return c.Credentials.Provisioned() && c.Instance != ""
 }
 
 // Client retrieves passages from one AI Search instance

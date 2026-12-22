@@ -4,12 +4,12 @@
 
 ## Setup
 
-The client needs the account ID, an API token with AI Search read access, and the instance name. `Config` embeds `cloudflare.Config`, so the account, token, and endpoint settings are the same keys as the Workers AI provider's. The namespace is `default` when it's left empty:
+The client needs the account ID, an API token with AI Search read access, and the instance name. `Config` embeds `cloudflare.Credentials`, so the account, token, and endpoint settings are the same keys as the Workers AI provider's. The namespace is `default` when it's left empty:
 
 ```go
 retriever, err := aisearch.New(aisearch.Config{
-	Config:   cloudflare.Config{AccountID: "<account id>", APIKey: "<api token>"},
-	Instance: "<instance>",
+	Credentials: cloudflare.Credentials{AccountID: "<account id>", APIKey: "<api token>"},
+	Instance:    "<instance>",
 })
 ```
 

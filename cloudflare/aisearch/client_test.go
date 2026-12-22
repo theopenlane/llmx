@@ -25,7 +25,7 @@ const searchResponse = `{"success":true,"errors":[],"messages":[],"result":{"que
 ]}}`
 
 func testConfig(baseURL string) Config {
-	return Config{Config: cloudflare.Config{AccountID: "acct", APIKey: "key", BaseURL: baseURL}, Instance: "docs"}
+	return Config{Credentials: cloudflare.Credentials{AccountID: "acct", APIKey: "key", BaseURL: baseURL}, Instance: "docs"}
 }
 
 func TestNew(t *testing.T) {
@@ -38,10 +38,10 @@ func TestNew(t *testing.T) {
 		expectedErr       error
 	}{
 		{name: "defaults the namespace", config: testConfig(""), expectedNamespace: defaultNamespace},
-		{name: "keeps the configured namespace", config: Config{Config: cloudflare.Config{AccountID: "acct", APIKey: "key"}, Namespace: "public", Instance: "docs"}, expectedNamespace: "public"},
-		{name: "missing account id", config: Config{Config: cloudflare.Config{APIKey: "key"}, Instance: "docs"}, expectedErr: ErrConfigInvalid},
-		{name: "missing api key", config: Config{Config: cloudflare.Config{AccountID: "acct"}, Instance: "docs"}, expectedErr: ErrConfigInvalid},
-		{name: "missing instance", config: Config{Config: cloudflare.Config{AccountID: "acct", APIKey: "key"}}, expectedErr: ErrConfigInvalid},
+		{name: "keeps the configured namespace", config: Config{Credentials: cloudflare.Credentials{AccountID: "acct", APIKey: "key"}, Namespace: "public", Instance: "docs"}, expectedNamespace: "public"},
+		{name: "missing account id", config: Config{Credentials: cloudflare.Credentials{APIKey: "key"}, Instance: "docs"}, expectedErr: ErrConfigInvalid},
+		{name: "missing api key", config: Config{Credentials: cloudflare.Credentials{AccountID: "acct"}, Instance: "docs"}, expectedErr: ErrConfigInvalid},
+		{name: "missing instance", config: Config{Credentials: cloudflare.Credentials{AccountID: "acct", APIKey: "key"}}, expectedErr: ErrConfigInvalid},
 	}
 
 	for _, tt := range tests {

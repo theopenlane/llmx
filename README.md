@@ -112,7 +112,7 @@ An empty template returns a nil screener, so screening stays off without a separ
 ## Cloudflare
 
 ```go
-provider, err := cloudflare.New(cloudflare.Config{AccountID: accountID, APIKey: token},
+provider, err := cloudflare.New(cloudflare.Config{Credentials: cloudflare.Credentials{AccountID: accountID, APIKey: token}},
 	cloudflare.WithModel("@cf/google/gemma-4-26b-a4b-it"),
 	cloudflare.WithSystemInstruction("Be brief"),
 )

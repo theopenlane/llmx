@@ -16,25 +16,30 @@ const (
 	defaultMaxOutputTokens = int32(4096)
 )
 
-// Config configures the Cloudflare provider
-type Config struct {
-	// AccountID is the Cloudflare account Workers AI runs under
+// Credentials are the Cloudflare account and api token every Cloudflare client in llmx calls with
+type Credentials struct {
+	// AccountID is the Cloudflare account the calls run under
 	AccountID string `json:"accountid" koanf:"accountid" jsonschema:"description=Cloudflare account ID"`
-	// APIKey is a Cloudflare api token with Workers AI access
-	APIKey string `json:"apikey" koanf:"apikey" jsonschema:"description=Cloudflare API token with Workers AI access" sensitive:"true"`
+	// APIKey is a Cloudflare api token with access to the product being called
+	APIKey string `json:"apikey" koanf:"apikey" jsonschema:"description=Cloudflare API token" sensitive:"true"`
 	// BaseURL overrides the Cloudflare api endpoint, the public api when empty
 	BaseURL string `json:"baseurl" koanf:"baseurl" jsonschema:"description=Cloudflare API endpoint override"`
+}
+
+// Provisioned reports whether the account id and api key are set
+func (c Credentials) Provisioned() bool {
+	return c.AccountID != "" && c.APIKey != ""
+}
+
+// Config configures the Cloudflare provider
+type Config struct {
+	Credentials `koanf:",squash"`
 	// Model is the Workers AI model generations run against, WithModel overrides it
 	Model string `json:"model" koanf:"model" jsonschema:"description=Workers AI model,default=@cf/google/gemma-4-26b-a4b-it" default:"@cf/google/gemma-4-26b-a4b-it"`
 }
 
-// Provisioned reports whether the config has the minimum required fields to make Workers AI calls
-func (c Config) Provisioned() bool {
-	return c.AccountID != "" && c.APIKey != ""
-}
-
-// ClientOptions are the Cloudflare sdk options for the config's token and endpoint, with sdk retries off
-func (c Config) ClientOptions() []option.RequestOption {
+// ClientOptions are the Cloudflare sdk options for the token and endpoint, with sdk retries off
+func (c Credentials) ClientOptions() []option.RequestOption {
 	// retries are left to the caller through Classify, matching the other providers
 	opts := []option.RequestOption{option.WithAPIToken(c.APIKey), option.WithMaxRetries(0)}
 
