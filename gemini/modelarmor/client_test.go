@@ -145,6 +145,53 @@ func TestVerdictFromClean(t *testing.T) {
 	assert.Check(t, is.DeepEqual(verdict, llmx.Verdict{}))
 }
 
+func TestVerdictFromPartial(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		filters map[string]*modelarmorpb.FilterResult
+		want    llmx.Verdict
+	}{
+		{
+			name: "skipped filters are reported",
+			filters: map[string]*modelarmorpb.FilterResult{
+				"rai":            raiResult(modelarmorpb.FilterMatchState_NO_MATCH_FOUND),
+				"malicious_uris": uriResult(modelarmorpb.FilterExecutionState_EXECUTION_SKIPPED),
+				"sdp":            sdpResult(modelarmorpb.FilterMatchState_MATCH_FOUND),
+			},
+			want: llmx.Verdict{Skipped: []string{"malicious_uris"}, Reported: []string{"sdp"}},
+		},
+		{
+			name: "a match still blocks",
+			filters: map[string]*modelarmorpb.FilterResult{
+				"pi_and_jailbreak": jailbreakResult(modelarmorpb.FilterMatchState_MATCH_FOUND, modelarmorpb.FilterExecutionState_EXECUTION_SUCCESS),
+				"sdp":              sdpResult(modelarmorpb.FilterMatchState_NO_MATCH_FOUND),
+			},
+			want: llmx.Verdict{Blocked: true, Filters: []string{"pi_and_jailbreak"}},
+		},
+		{
+			name: "only a non-blocking filter missing",
+			filters: map[string]*modelarmorpb.FilterResult{
+				"rai":              raiResult(modelarmorpb.FilterMatchState_NO_MATCH_FOUND),
+				"pi_and_jailbreak": jailbreakResult(modelarmorpb.FilterMatchState_NO_MATCH_FOUND, modelarmorpb.FilterExecutionState_EXECUTION_SUCCESS),
+			},
+			want: llmx.Verdict{},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			verdict, err := verdictFrom(&modelarmorpb.SanitizationResult{InvocationResult: modelarmorpb.InvocationResult_PARTIAL, FilterResults: tt.filters})
+
+			assert.NilError(t, err)
+			assert.Check(t, is.DeepEqual(verdict, tt.want))
+		})
+	}
+}
+
 func TestVerdictFromIncomplete(t *testing.T) {
 	t.Parallel()
 
@@ -153,6 +200,13 @@ func TestVerdictFromIncomplete(t *testing.T) {
 		result *modelarmorpb.SanitizationResult
 	}{
 		{name: "partial", result: &modelarmorpb.SanitizationResult{InvocationResult: modelarmorpb.InvocationResult_PARTIAL}},
+		{name: "partial without a blocking filter", result: &modelarmorpb.SanitizationResult{
+			InvocationResult: modelarmorpb.InvocationResult_PARTIAL,
+			FilterResults: map[string]*modelarmorpb.FilterResult{
+				"sdp":            sdpResult(modelarmorpb.FilterMatchState_NO_MATCH_FOUND),
+				"malicious_uris": uriResult(modelarmorpb.FilterExecutionState_EXECUTION_SKIPPED),
+			},
+		}},
 		{name: "failure", result: &modelarmorpb.SanitizationResult{InvocationResult: modelarmorpb.InvocationResult_FAILURE}},
 		{name: "unspecified", result: &modelarmorpb.SanitizationResult{FilterResults: map[string]*modelarmorpb.FilterResult{"rai": raiResult(modelarmorpb.FilterMatchState_NO_MATCH_FOUND)}}},
 		{name: "missing"},

@@ -10,6 +10,7 @@ import (
 
 	armor "cloud.google.com/go/modelarmor/apiv1"
 	"cloud.google.com/go/modelarmor/apiv1/modelarmorpb"
+	"github.com/samber/lo"
 	"google.golang.org/api/option"
 
 	"github.com/theopenlane/llmx"
@@ -145,9 +146,14 @@ func byteType(mimeType string) (modelarmorpb.ByteDataItem_ByteItemType, error) {
 	return modelarmorpb.ByteDataItem_BYTE_ITEM_TYPE_UNSPECIFIED, fmt.Errorf("%w: mime type %q", llmx.ErrUnsupportedPart, mimeType)
 }
 
-// verdictFrom reads a sanitization result, failing closed unless Model Armor reports a successful run
+// verdictFrom reads a sanitization result, failing closed unless every filter ran or a partial run still ran a blocking filter
 func verdictFrom(result *modelarmorpb.SanitizationResult) (llmx.Verdict, error) {
-	if invocation := result.GetInvocationResult(); invocation != modelarmorpb.InvocationResult_SUCCESS {
+	invocation := result.GetInvocationResult()
+
+	// a partial run is judged by its filters, a skipped blocking filter lands in Skipped below
+	partial := invocation == modelarmorpb.InvocationResult_PARTIAL && lo.SomeBy(lo.Values(result.GetFilterResults()), blockingRan)
+
+	if invocation != modelarmorpb.InvocationResult_SUCCESS && !partial {
 		return llmx.Verdict{}, fmt.Errorf("%w: %s", ErrScreenIncomplete, invocation)
 	}
 
@@ -184,15 +190,25 @@ func blockingMatch(filter *modelarmorpb.FilterResult) bool {
 	}, modelarmorpb.FilterMatchState_MATCH_FOUND)
 }
 
-// blockingSkipped reports whether a filter that would block the part did not run
-func blockingSkipped(filter *modelarmorpb.FilterResult) bool {
-	return slices.Contains([]modelarmorpb.FilterExecutionState{
+// blockingRan reports whether a filter that would block the part ran to completion
+func blockingRan(filter *modelarmorpb.FilterResult) bool {
+	return slices.Contains(blockingExecutionStates(filter), modelarmorpb.FilterExecutionState_EXECUTION_SUCCESS)
+}
+
+// blockingExecutionStates are the execution states of the blocking filters a result can hold
+func blockingExecutionStates(filter *modelarmorpb.FilterResult) []modelarmorpb.FilterExecutionState {
+	return []modelarmorpb.FilterExecutionState{
 		filter.GetPiAndJailbreakFilterResult().GetExecutionState(),
 		filter.GetRaiFilterResult().GetExecutionState(),
 		filter.GetMaliciousUriFilterResult().GetExecutionState(),
 		filter.GetCsamFilterFilterResult().GetExecutionState(),
 		filter.GetVirusScanFilterResult().GetExecutionState(),
-	}, modelarmorpb.FilterExecutionState_EXECUTION_SKIPPED)
+	}
+}
+
+// blockingSkipped reports whether a filter that would block the part did not run
+func blockingSkipped(filter *modelarmorpb.FilterResult) bool {
+	return slices.Contains(blockingExecutionStates(filter), modelarmorpb.FilterExecutionState_EXECUTION_SKIPPED)
 }
 
 // sensitiveDataMatch reports whether the filter found sensitive data, which reports legitimately contain

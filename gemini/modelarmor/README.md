@@ -19,7 +19,7 @@ if screener != nil {
 
 An empty template returns a nil screener, so screening can be left off by config without a separate check. The screener holds a connection, so `Close` it when done. Use `modelarmor.New` instead when a template is required, it returns `ErrTemplateInvalid` for anything that is not `projects/<project>/locations/<location>/templates/<template>`.
 
-Screening fails closed: unless Model Armor reports that every filter ran, `Screen` returns `ErrScreenIncomplete` rather than a clean verdict.
+Screening fails closed. When Model Armor reports a partial run, as it can for large PDFs, the verdict comes from the filters: a match still blocks, a blocking filter that did not run is listed in `Skipped`, and a skipped sensitive data filter is ignored. A failed run, or a partial run in which no blocking filter ran, returns `ErrScreenIncomplete` rather than a clean verdict.
 
 ## Screen a document
 
