@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"iter"
+	"slices"
 	"time"
 )
 
@@ -101,8 +102,31 @@ type CacheRequest struct {
 	Tools []Tool
 }
 
-// DefaultTemperature is every provider's sampling temperature when none is configured, low to keep output close to the input
-const DefaultTemperature = float32(0.1)
+// ThinkingLevel is how much a model reasons before it answers, for models that take a level instead of a token budget
+type ThinkingLevel string
+
+const (
+	// ThinkingMinimal asks for as little reasoning as the model allows
+	ThinkingMinimal ThinkingLevel = "minimal"
+	// ThinkingLow asks for light reasoning
+	ThinkingLow ThinkingLevel = "low"
+	// ThinkingMedium asks for moderate reasoning
+	ThinkingMedium ThinkingLevel = "medium"
+	// ThinkingHigh asks for deep reasoning
+	ThinkingHigh ThinkingLevel = "high"
+)
+
+// ThinkingLevels are the levels a request or provider may set
+var ThinkingLevels = []ThinkingLevel{ThinkingMinimal, ThinkingLow, ThinkingMedium, ThinkingHigh}
+
+// Validate rejects a level that is not one of ThinkingLevels, an empty level is unset
+func (l ThinkingLevel) Validate() error {
+	if l == "" || slices.Contains(ThinkingLevels, l) {
+		return nil
+	}
+
+	return fmt.Errorf("%w: %q", ErrThinkingLevelInvalid, l)
+}
 
 // GenerateRequest is one generation: what to send the model and what shape to return
 type GenerateRequest struct {
@@ -118,12 +142,14 @@ type GenerateRequest struct {
 	Cache string
 	// Model overrides the provider's model for this request, and must match the cache's model when Cache is set
 	Model string
-	// Temperature overrides the provider's sampling temperature for this request, DefaultTemperature when unset
+	// Temperature overrides the provider's sampling temperature for this request, the provider's when unset
 	Temperature *float32
 	// MaxOutputTokens overrides the provider's response token cap for this request
 	MaxOutputTokens int32
 	// ThinkingBudget overrides the provider's thinking token budget, 0 turns thinking off and -1 lets the model decide, a provider without thinking rejects any other value
 	ThinkingBudget *int32
+	// ThinkingLevel overrides the provider's thinking, for models that take a level, and cannot be set with ThinkingBudget
+	ThinkingLevel ThinkingLevel
 	// Tools are the functions the model may call, its response then carries ToolCalls instead of or alongside text
 	Tools []Tool
 }
@@ -140,6 +166,14 @@ func (r GenerateRequest) Validate() error {
 
 	if len(r.ResponseSchema) > 0 && !json.Valid(r.ResponseSchema) {
 		return fmt.Errorf("%w: response schema", ErrSchemaInvalid)
+	}
+
+	if err := r.ThinkingLevel.Validate(); err != nil {
+		return err
+	}
+
+	if r.ThinkingLevel != "" && r.ThinkingBudget != nil {
+		return ErrThinkingConflict
 	}
 
 	return validateTools(r.Tools)

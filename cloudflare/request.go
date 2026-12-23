@@ -87,7 +87,7 @@ func (p *Provider) buildRequest(req llmx.GenerateRequest) (chatRequest, error) {
 	}
 
 	// a zero budget asks for no thinking, which this provider already gives
-	if lo.FromPtr(req.ThinkingBudget) != 0 {
+	if lo.FromPtr(req.ThinkingBudget) != 0 || req.ThinkingLevel != "" {
 		return chatRequest{}, llmx.ErrThinkingUnsupported
 	}
 

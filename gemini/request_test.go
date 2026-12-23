@@ -228,8 +228,9 @@ func TestGenerateConfigOmitsMissingSchema(t *testing.T) {
 
 func TestGenerateConfigAppliesOverrides(t *testing.T) {
 	temperature := float32(0.7)
+	providerTemperature := float32(0.1)
 
-	cfg := (&Provider{temperature: 0.1, maxOutputTokens: 100}).generateConfig(llmx.GenerateRequest{
+	cfg := (&Provider{temperature: &providerTemperature, maxOutputTokens: 100}).generateConfig(llmx.GenerateRequest{
 		JSON:            true,
 		Temperature:     &temperature,
 		MaxOutputTokens: 50,
@@ -240,7 +241,13 @@ func TestGenerateConfigAppliesOverrides(t *testing.T) {
 	assert.Check(t, is.Equal(cfg.ResponseMIMEType, httpsling.ContentTypeJSON))
 }
 
-func TestGenerateConfigThinkingBudget(t *testing.T) {
+func TestGenerateConfigLeavesTemperatureUnset(t *testing.T) {
+	cfg := (&Provider{maxOutputTokens: 100}).generateConfig(llmx.GenerateRequest{})
+
+	assert.Check(t, is.Nil(cfg.Temperature))
+}
+
+func TestGenerateConfigThinking(t *testing.T) {
 	providerBudget := int32(0)
 	requestBudget := int32(1024)
 
@@ -248,24 +255,42 @@ func TestGenerateConfigThinkingBudget(t *testing.T) {
 		name     string
 		provider *Provider
 		req      llmx.GenerateRequest
-		expected *int32
+		expected *genai.ThinkingConfig
 	}{
 		{name: "unset leaves the model default", provider: &Provider{}},
-		{name: "provider default", provider: &Provider{thinkingBudget: &providerBudget}, expected: &providerBudget},
-		{name: "request overrides provider", provider: &Provider{thinkingBudget: &providerBudget}, req: llmx.GenerateRequest{ThinkingBudget: &requestBudget}, expected: &requestBudget},
+		{name: "provider budget", provider: &Provider{thinkingBudget: &providerBudget}, expected: &genai.ThinkingConfig{ThinkingBudget: &providerBudget}},
+		{name: "request budget overrides provider", provider: &Provider{thinkingBudget: &providerBudget}, req: llmx.GenerateRequest{ThinkingBudget: &requestBudget}, expected: &genai.ThinkingConfig{ThinkingBudget: &requestBudget}},
+		{name: "provider level", provider: &Provider{thinkingLevel: llmx.ThinkingLow}, expected: &genai.ThinkingConfig{ThinkingLevel: genai.ThinkingLevelLow}},
+		{name: "request level overrides provider budget", provider: &Provider{thinkingBudget: &providerBudget}, req: llmx.GenerateRequest{ThinkingLevel: llmx.ThinkingHigh}, expected: &genai.ThinkingConfig{ThinkingLevel: genai.ThinkingLevelHigh}},
+		{name: "request budget overrides provider level", provider: &Provider{thinkingLevel: llmx.ThinkingLow}, req: llmx.GenerateRequest{ThinkingBudget: &requestBudget}, expected: &genai.ThinkingConfig{ThinkingBudget: &requestBudget}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := tt.provider.generateConfig(tt.req)
 
-			if tt.expected == nil {
-				assert.Check(t, is.Nil(cfg.ThinkingConfig))
-
-				return
-			}
-
-			assert.Check(t, is.DeepEqual(cfg.ThinkingConfig, &genai.ThinkingConfig{ThinkingBudget: tt.expected}))
+			assert.Check(t, is.DeepEqual(cfg.ThinkingConfig, tt.expected))
 		})
 	}
+}
+
+func TestThinkingOptionsReplaceEachOther(t *testing.T) {
+	provider := &Provider{}
+
+	WithThinkingBudget(0)(provider)
+	WithThinkingLevel(llmx.ThinkingMedium)(provider)
+
+	assert.Check(t, is.Nil(provider.thinkingBudget))
+	assert.Check(t, is.Equal(provider.thinkingLevel, llmx.ThinkingMedium))
+
+	WithThinkingBudget(512)(provider)
+
+	assert.Check(t, is.Equal(provider.thinkingLevel, llmx.ThinkingLevel("")))
+	assert.Check(t, is.Equal(*provider.thinkingBudget, int32(512)))
+}
+
+func TestNewRejectsAnUnknownThinkingLevel(t *testing.T) {
+	_, err := New(t.Context(), Config{APIKey: "key"}, WithThinkingLevel("extreme"))
+
+	assert.Check(t, is.ErrorIs(err, llmx.ErrThinkingLevelInvalid))
 }

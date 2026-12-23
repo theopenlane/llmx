@@ -218,16 +218,37 @@ func (p *Provider) systemContent(instruction string) *genai.Content {
 	return p.systemInstruction
 }
 
+// thinkingLevels maps each llmx thinking level to Gemini's
+var thinkingLevels = map[llmx.ThinkingLevel]genai.ThinkingLevel{
+	llmx.ThinkingMinimal: genai.ThinkingLevelMinimal,
+	llmx.ThinkingLow:     genai.ThinkingLevelLow,
+	llmx.ThinkingMedium:  genai.ThinkingLevelMedium,
+	llmx.ThinkingHigh:    genai.ThinkingLevelHigh,
+}
+
+// thinkingConfig is the request's thinking level or budget, else the provider's, nil leaves the model's default
+func (p *Provider) thinkingConfig(req llmx.GenerateRequest) *genai.ThinkingConfig {
+	switch {
+	case req.ThinkingLevel != "":
+		return &genai.ThinkingConfig{ThinkingLevel: thinkingLevels[req.ThinkingLevel]}
+	case req.ThinkingBudget != nil:
+		return &genai.ThinkingConfig{ThinkingBudget: req.ThinkingBudget}
+	case p.thinkingLevel != "":
+		return &genai.ThinkingConfig{ThinkingLevel: thinkingLevels[p.thinkingLevel]}
+	case p.thinkingBudget != nil:
+		return &genai.ThinkingConfig{ThinkingBudget: p.thinkingBudget}
+	default:
+		return nil
+	}
+}
+
 // generateConfig returns the generation configuration, using the named cache when there is one
 func (p *Provider) generateConfig(req llmx.GenerateRequest) *genai.GenerateContentConfig {
 	cfg := &genai.GenerateContentConfig{
-		Temperature:     new(lo.FromPtrOr(req.Temperature, p.temperature)),
+		Temperature:     cmp.Or(req.Temperature, p.temperature),
 		MaxOutputTokens: cmp.Or(req.MaxOutputTokens, p.maxOutputTokens),
 		Tools:           functionTools(req.Tools),
-	}
-
-	if thinkingBudget := cmp.Or(req.ThinkingBudget, p.thinkingBudget); thinkingBudget != nil {
-		cfg.ThinkingConfig = &genai.ThinkingConfig{ThinkingBudget: thinkingBudget}
+		ThinkingConfig:  p.thinkingConfig(req),
 	}
 
 	if req.JSON || len(req.ResponseSchema) > 0 {

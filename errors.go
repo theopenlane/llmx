@@ -15,8 +15,12 @@ var (
 	ErrToolPayload = errors.New("llmx: tool arguments or result are not valid json")
 	// ErrSchemaInvalid is returned when a response schema or a tool's parameters are not valid json
 	ErrSchemaInvalid = errors.New("llmx: response schema or tool parameters are not valid json")
-	// ErrThinkingUnsupported is returned when a request sets a thinking budget on a provider that cannot apply one
-	ErrThinkingUnsupported = errors.New("llmx: thinking budget not supported by this provider")
+	// ErrThinkingUnsupported is returned when a request sets a thinking budget or level on a provider that cannot apply one
+	ErrThinkingUnsupported = errors.New("llmx: thinking not supported by this provider")
+	// ErrThinkingLevelInvalid is returned when a thinking level is not one of ThinkingLevels
+	ErrThinkingLevelInvalid = errors.New("llmx: unknown thinking level")
+	// ErrThinkingConflict is returned when a request sets both a thinking budget and a thinking level
+	ErrThinkingConflict = errors.New("llmx: set a thinking budget or a thinking level, not both")
 )
 
 // permanentErrors are the llmx errors no retry can fix, because the request itself is wrong
@@ -28,4 +32,6 @@ var permanentErrors = []error{
 	ErrToolPayload,
 	ErrSchemaInvalid,
 	ErrThinkingUnsupported,
+	ErrThinkingLevelInvalid,
+	ErrThinkingConflict,
 }

@@ -22,7 +22,7 @@ provider, err := gemini.New(ctx, gemini.Config{
 	gemini.WithSystemInstruction("You extract structured data from audit reports"),
 	gemini.WithTemperature(0.2),
 	gemini.WithMaxOutputTokens(8192),
-	gemini.WithThinkingBudget(0),
+	gemini.WithThinkingLevel(llmx.ThinkingLow),
 )
 ```
 
@@ -135,18 +135,22 @@ response, err := llmx.Generate(ctx, provider, llmx.GenerateRequest{
 
 ```go
 temperature := float32(0.7)
-thinkingBudget := int32(1024)
 
 response, err := llmx.Generate(ctx, provider, llmx.GenerateRequest{
 	Messages:        []llmx.Message{llmx.UserMessage(llmx.TextPart("Suggest three names"))},
 	Model:           fastModel,
 	Temperature:     &temperature,
 	MaxOutputTokens: 256,
-	ThinkingBudget:  &thinkingBudget,
+	ThinkingLevel:   llmx.ThinkingLow,
 })
 ```
 
-`ThinkingBudget` is sent as Gemini's thinking config: 0 turns thinking off, -1 lets the model decide, and nil keeps the provider's `WithThinkingBudget` or the model's default.
+- Temperature is sent only when the request or `WithTemperature` sets it, otherwise the model uses its own default
+- Thinking is set by level or by token budget, never both:
+  - `ThinkingLevel` (`minimal`, `low`, `medium`, `high`) is for models that take a level, such as Gemini 3
+  - `ThinkingBudget` is for models that take a token count: 0 turns thinking off and -1 lets the model decide
+  - Setting both on one request returns `llmx.ErrThinkingConflict`, and an unknown level returns `llmx.ErrThinkingLevelInvalid`
+  - A request's setting wins over the provider's `WithThinkingLevel` or `WithThinkingBudget`, and with neither set the model uses its default
 
 ## Tool calling
 

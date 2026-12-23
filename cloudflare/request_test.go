@@ -125,6 +125,7 @@ func TestBuildRequestRejectsUnsupportedInput(t *testing.T) {
 		{name: "tools", req: llmx.GenerateRequest{Tools: []llmx.Tool{{Name: "lookup"}}}, expectedErr: llmx.ErrToolsUnsupported},
 		{name: "tool result part", req: llmx.GenerateRequest{Messages: []llmx.Message{llmx.ToolResultMessage(llmx.ToolResult{Name: "lookup"})}}, expectedErr: llmx.ErrToolsUnsupported},
 		{name: "thinking budget", req: llmx.GenerateRequest{ThinkingBudget: new(int32(1024))}, expectedErr: llmx.ErrThinkingUnsupported},
+		{name: "thinking level", req: llmx.GenerateRequest{ThinkingLevel: llmx.ThinkingLow}, expectedErr: llmx.ErrThinkingUnsupported},
 		{name: "malformed schema", req: llmx.GenerateRequest{ResponseSchema: json.RawMessage(`{`)}, expectedErr: llmx.ErrSchemaInvalid},
 	}
 

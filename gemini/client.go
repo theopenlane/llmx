@@ -68,9 +68,10 @@ type Provider struct {
 	client            *genai.Client
 	backend           genai.Backend
 	model             string
-	temperature       float32
+	temperature       *float32
 	maxOutputTokens   int32
 	thinkingBudget    *int32
+	thinkingLevel     llmx.ThinkingLevel
 	systemInstruction *genai.Content
 	maxInlineBytes    int64
 	filePollInterval  time.Duration
@@ -97,10 +98,10 @@ func WithSystemInstruction(instruction string) Option {
 	}
 }
 
-// WithTemperature sets the sampling temperature, defaulting to 0.1
+// WithTemperature sets the sampling temperature, the model's default when unset
 func WithTemperature(temperature float32) Option {
 	return func(p *Provider) {
-		p.temperature = temperature
+		p.temperature = &temperature
 	}
 }
 
@@ -111,10 +112,19 @@ func WithMaxOutputTokens(maxOutputTokens int32) Option {
 	}
 }
 
-// WithThinkingBudget sets the thinking token budget, 0 turns thinking off and -1 lets the model decide, the model's default when unset
+// WithThinkingBudget sets the thinking token budget, 0 turns thinking off and -1 lets the model decide, replacing any thinking level
 func WithThinkingBudget(budget int32) Option {
 	return func(p *Provider) {
 		p.thinkingBudget = &budget
+		p.thinkingLevel = ""
+	}
+}
+
+// WithThinkingLevel sets the thinking level, for models that take a level instead of a budget, replacing any thinking budget
+func WithThinkingLevel(level llmx.ThinkingLevel) Option {
+	return func(p *Provider) {
+		p.thinkingLevel = level
+		p.thinkingBudget = nil
 	}
 }
 
@@ -127,7 +137,6 @@ func New(ctx context.Context, config Config, opts ...Option) (*Provider, error) 
 	provider := &Provider{
 		backend:          config.Backend.GenAI(),
 		model:            cmp.Or(config.Model, defaultModel),
-		temperature:      llmx.DefaultTemperature,
 		maxOutputTokens:  defaultMaxOutputTokens,
 		maxInlineBytes:   defaultMaxInlineBytes,
 		filePollInterval: defaultFilePollInterval,
@@ -135,6 +144,10 @@ func New(ctx context.Context, config Config, opts ...Option) (*Provider, error) 
 
 	for _, opt := range opts {
 		opt(provider)
+	}
+
+	if err := provider.thinkingLevel.Validate(); err != nil {
+		return nil, err
 	}
 
 	client, err := genai.NewClient(ctx, &genai.ClientConfig{
