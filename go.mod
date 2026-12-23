@@ -5,7 +5,7 @@ go 1.27.4
 tool github.com/go-task/task/v3/cmd/task
 
 require (
-	cloud.google.com/go/aiplatform v1.127.1
+	cloud.google.com/go/aiplatform v1.128.0
 	cloud.google.com/go/modelarmor v1.7.0
 	github.com/cloudflare/cloudflare-go/v7 v7.16.0
 	github.com/samber/lo v1.53.0
