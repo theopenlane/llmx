@@ -107,7 +107,7 @@ provider, err := gemini.New(ctx, gemini.Config{
 screener, err := modelarmor.NewScreener(ctx, "projects/<project>/locations/<location>/templates/<template>")
 ```
 
-An empty template returns a nil screener, so screening stays off without a separate check. Sensitive data matches are reported, every other filter match blocks the part.
+An empty template returns a nil screener, so screening stays off without a separate check. How filter results map to a verdict is in the [modelarmor README](gemini/modelarmor/README.md).
 
 ## Cloudflare
 
