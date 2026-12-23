@@ -21,6 +21,8 @@ A config without the account ID, API key, or instance returns `ErrConfigInvalid`
 passages, err := retriever.Retrieve(ctx, llmx.RetrieveRequest{Query: "how do I map a control to several frameworks", TopK: 5})
 ```
 
+AI Search drops results that score below the instance's match threshold, so a short, general query such as "controls overview" can come back empty. Set `MatchThreshold`, from 0 to 1, to lower it for every search. Leaving it at 0 keeps the instance's default, and a value outside 0 to 1 returns `ErrMatchThresholdInvalid`.
+
 Each `Passage` has its `Text`, the `SourceURI` of the item it came from (a page URL for a website instance), the unescaped page `title` metadata as `SourceName` when the item has one, and the AI Search `Score`. Passages with no text are dropped. At most `TopK` passages come back, and `TopK` of 0 keeps the instance's default. A failed request returns `ErrRetrieveFailed`.
 
 ## Website instances
