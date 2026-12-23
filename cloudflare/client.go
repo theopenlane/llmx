@@ -5,8 +5,6 @@ import (
 
 	cf "github.com/cloudflare/cloudflare-go/v7"
 	"github.com/cloudflare/cloudflare-go/v7/option"
-
-	"github.com/theopenlane/llmx"
 )
 
 const (
@@ -14,6 +12,8 @@ const (
 	defaultModel = "@cf/google/gemma-4-26b-a4b-it"
 	// defaultMaxOutputTokens caps one response
 	defaultMaxOutputTokens = int32(4096)
+	// defaultTemperature is the sampling temperature when none is configured, low to keep output close to the input
+	defaultTemperature = float32(0.1)
 )
 
 // Credentials are the Cloudflare account and api token every Cloudflare client in llmx calls with
@@ -110,7 +110,7 @@ func New(config Config, opts ...Option) (*Provider, error) {
 	provider := &Provider{
 		accountID:       config.AccountID,
 		model:           cmp.Or(config.Model, defaultModel),
-		temperature:     llmx.DefaultTemperature,
+		temperature:     defaultTemperature,
 		maxOutputTokens: defaultMaxOutputTokens,
 	}
 

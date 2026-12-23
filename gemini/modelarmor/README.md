@@ -17,7 +17,7 @@ if screener != nil {
 }
 ```
 
-An empty template returns a nil screener, so screening can be left off by config without a separate check. The screener holds a connection, so `Close` it when done. Use `modelarmor.New` instead when a template is required, it returns `ErrTemplateInvalid` for anything that is not `projects/<project>/locations/<location>/templates/<template>`.
+An empty template returns a nil screener, so screening can be left off by config, and callers check for nil before using it. The screener holds a connection, so `Close` it when done. Use `modelarmor.New` instead when a template is required, it returns `ErrTemplateInvalid` for anything that is not `projects/<project>/locations/<location>/templates/<template>`.
 
 Screening fails closed. The verdict comes from each filter's result:
 

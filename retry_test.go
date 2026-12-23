@@ -77,6 +77,8 @@ func TestPermanent(t *testing.T) {
 		{name: "llmx request error", err: fmt.Errorf("wrapped: %w", llmx.ErrSchemaInvalid), expected: true},
 		{name: "tool payload", err: llmx.ErrToolPayload, expected: true},
 		{name: "thinking unsupported", err: llmx.ErrThinkingUnsupported, expected: true},
+		{name: "thinking level invalid", err: llmx.ErrThinkingLevelInvalid, expected: true},
+		{name: "thinking conflict", err: llmx.ErrThinkingConflict, expected: true},
 		{name: "provider sentinel", err: fmt.Errorf("wrapped: %w", errProviderSentinel), expected: true},
 		{name: "transport failure", err: errors.New("connection reset")},
 	}
