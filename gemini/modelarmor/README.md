@@ -19,7 +19,16 @@ if screener != nil {
 
 An empty template returns a nil screener, so screening can be left off by config without a separate check. The screener holds a connection, so `Close` it when done. Use `modelarmor.New` instead when a template is required, it returns `ErrTemplateInvalid` for anything that is not `projects/<project>/locations/<location>/templates/<template>`.
 
-Screening fails closed. When Model Armor reports a partial run, as it can for large PDFs, the verdict comes from the filters: a match still blocks, a blocking filter that did not run is listed in `Skipped`, and a skipped sensitive data filter is ignored. A failed run, or a partial run in which no blocking filter ran, returns `ErrScreenIncomplete` rather than a clean verdict.
+Screening fails closed. The verdict comes from each filter's result:
+
+| Filter result | Verdict |
+| --- | --- |
+| A blocking filter matched | `Blocked`, with the filter in `Filters` |
+| A blocking filter did not run | the filter in `Skipped` |
+| The sensitive data filter matched | the filter in `Reported` |
+| The run failed, or no blocking filter ran | `ErrScreenIncomplete` |
+
+The blocking filters are prompt injection and jailbreak, responsible AI, malicious URIs, CSAM, and virus scan.
 
 ## Screen a document
 
@@ -46,11 +55,6 @@ if len(verdict.Reported) > 0 {
 	// sensitive data was found, handle it under your own data policy
 }
 ```
-
-- Prompt injection, jailbreak, responsible AI, malicious url, CSAM, and virus filters block the document
-- A blocking filter that did not run is listed in `Skipped` rather than treated as clean
-- Sensitive data matches are only reported, since reports legitimately contain it
-- When Model Armor runs only some filters or none, `Screen` returns `ErrScreenIncomplete` instead of a verdict
 
 ## Screen prompt text
 

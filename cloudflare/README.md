@@ -18,7 +18,7 @@ provider, err := cloudflare.New(cloudflare.Config{
 )
 ```
 
-The default model is `@cf/google/gemma-4-26b-a4b-it`, the efficient open model Cloudflare's changelog recommends. The api token needs Workers AI access. `New` returns `ErrConfigInvalid` without an account id and token, and `Config.Provisioned()` reports the same check up front.
+The default model is `@cf/google/gemma-4-26b-a4b-it`. The api token needs Workers AI access. `New` returns `ErrConfigInvalid` without an account id and token, and `Config.Provisioned()` reports the same check up front.
 
 Sdk options pass through `WithClientOptions`, for example a custom http client:
 
