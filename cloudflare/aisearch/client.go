@@ -33,6 +33,8 @@ type Config struct {
 	Namespace string `json:"namespace" koanf:"namespace" jsonschema:"description=AI Search namespace, default when empty"`
 	// Instance is the AI Search instance to search
 	Instance string `json:"instance" koanf:"instance" jsonschema:"description=AI Search instance name"`
+	// MatchThreshold is the lowest score a result needs, 0 to 1, 0 keeps the instance's default
+	MatchThreshold float64 `json:"matchthreshold" koanf:"matchthreshold" jsonschema:"description=Lowest score a search result needs from 0 to 1 and 0 keeps the instance default,minimum=0,maximum=1"`
 }
 
 // Provisioned reports whether the config has the minimum required fields to search
@@ -46,6 +48,7 @@ type Client struct {
 	accountID     string
 	namespace     string
 	instance      string
+	threshold     float64
 	cleanup       *Cleanup
 	clientOptions []option.RequestOption
 }
@@ -69,10 +72,15 @@ func New(config Config, opts ...Option) (*Client, error) {
 		return nil, ErrConfigInvalid
 	}
 
+	if config.MatchThreshold < 0 || config.MatchThreshold > 1 {
+		return nil, ErrMatchThresholdInvalid
+	}
+
 	client := &Client{
 		accountID: config.AccountID,
 		namespace: cmp.Or(config.Namespace, defaultNamespace),
 		instance:  config.Instance,
+		threshold: config.MatchThreshold,
 	}
 
 	for _, opt := range opts {
@@ -103,16 +111,26 @@ func (c *Client) Retrieve(ctx context.Context, req llmx.RetrieveRequest) ([]llmx
 func (c *Client) searchParams(req llmx.RetrieveRequest) ai_search.NamespaceInstanceSearchParams {
 	params := ai_search.NamespaceInstanceSearchParams{AccountID: cf.F(c.accountID), Query: cf.F(req.Query)}
 
+	if req.TopK == 0 && c.threshold == 0 {
+		return params
+	}
+
+	var retrieval ai_search.NamespaceInstanceSearchParamsAISearchOptionsRetrieval
+
 	if req.TopK > 0 {
 		maxResults := req.TopK
 		if c.cleanup != nil {
 			maxResults = min(req.TopK+cleanupExtraResults, maxSearchResults)
 		}
 
-		params.AISearchOptions = cf.F(ai_search.NamespaceInstanceSearchParamsAISearchOptions{
-			Retrieval: cf.F(ai_search.NamespaceInstanceSearchParamsAISearchOptionsRetrieval{MaxNumResults: cf.F(int64(maxResults))}),
-		})
+		retrieval.MaxNumResults = cf.F(int64(maxResults))
 	}
+
+	if c.threshold > 0 {
+		retrieval.MatchThreshold = cf.F(c.threshold)
+	}
+
+	params.AISearchOptions = cf.F(ai_search.NamespaceInstanceSearchParamsAISearchOptions{Retrieval: cf.F(retrieval)})
 
 	return params
 }

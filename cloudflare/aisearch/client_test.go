@@ -42,6 +42,8 @@ func TestNew(t *testing.T) {
 		{name: "missing account id", config: Config{Credentials: cloudflare.Credentials{APIKey: "key"}, Instance: "docs"}, expectedErr: ErrConfigInvalid},
 		{name: "missing api key", config: Config{Credentials: cloudflare.Credentials{AccountID: "acct"}, Instance: "docs"}, expectedErr: ErrConfigInvalid},
 		{name: "missing instance", config: Config{Credentials: cloudflare.Credentials{AccountID: "acct", APIKey: "key"}}, expectedErr: ErrConfigInvalid},
+		{name: "negative match threshold", config: Config{Credentials: cloudflare.Credentials{AccountID: "acct", APIKey: "key"}, Instance: "docs", MatchThreshold: -0.1}, expectedErr: ErrMatchThresholdInvalid},
+		{name: "match threshold over 1", config: Config{Credentials: cloudflare.Credentials{AccountID: "acct", APIKey: "key"}, Instance: "docs", MatchThreshold: 1.5}, expectedErr: ErrMatchThresholdInvalid},
 	}
 
 	for _, tt := range tests {
@@ -81,10 +83,23 @@ func (s *searchRecorder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *searchRecorder) maxResults() any {
+	return s.retrieval("max_num_results")
+}
+
+func (s *searchRecorder) retrieval(key string) any {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return s.body["ai_search_options"].(map[string]any)["retrieval"].(map[string]any)["max_num_results"]
+	return s.body["ai_search_options"].(map[string]any)["retrieval"].(map[string]any)[key]
+}
+
+func (s *searchRecorder) hasSearchOptions() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	_, ok := s.body["ai_search_options"]
+
+	return ok
 }
 
 func newSearchServer(t *testing.T) (*searchRecorder, string) {
@@ -137,6 +152,49 @@ func TestRetrieveWithCleanup(t *testing.T) {
 	assert.Check(t, is.Equal(got[0].SourceName, "Control & Mapping"))
 	assert.Check(t, is.Equal(got[2].SourceName, "Import"))
 	assert.Check(t, is.Equal(recorder.maxResults(), float64(3+cleanupExtraResults)))
+}
+
+func TestRetrieveMatchThreshold(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name              string
+		threshold         float64
+		topK              int
+		expectedOptions   bool
+		expectedThreshold any
+		expectedMax       any
+	}{
+		{name: "threshold with top k", threshold: 0.2, topK: 2, expectedOptions: true, expectedThreshold: 0.2, expectedMax: float64(2)},
+		{name: "threshold without top k", threshold: 0.2, expectedOptions: true, expectedThreshold: 0.2},
+		{name: "no threshold and no top k", expectedOptions: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			recorder, url := newSearchServer(t)
+
+			config := testConfig(url)
+			config.MatchThreshold = tt.threshold
+
+			client, err := New(config)
+			assert.NilError(t, err)
+
+			_, err = client.Retrieve(t.Context(), llmx.RetrieveRequest{Query: "controls overview", TopK: tt.topK})
+			assert.NilError(t, err)
+
+			assert.Check(t, is.Equal(recorder.hasSearchOptions(), tt.expectedOptions))
+
+			if !tt.expectedOptions {
+				return
+			}
+
+			assert.Check(t, is.Equal(recorder.retrieval("match_threshold"), tt.expectedThreshold))
+			assert.Check(t, is.Equal(recorder.retrieval("max_num_results"), tt.expectedMax))
+		})
+	}
 }
 
 func TestRetrieveFailed(t *testing.T) {
