@@ -7,10 +7,12 @@ import (
 	"mime"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	armor "cloud.google.com/go/modelarmor/apiv1"
 	"cloud.google.com/go/modelarmor/apiv1/modelarmorpb"
 	"github.com/samber/lo"
+	"golang.org/x/sync/errgroup"
 	"google.golang.org/api/option"
 
 	"github.com/theopenlane/llmx"
@@ -22,12 +24,21 @@ const (
 	templateCollection = "templates"
 	// modelarmorendpoint is the regional model armor api endpoint
 	modelarmorendpoint = "modelarmor.%s.rep.googleapis.com:443"
+	// defaultMaxTextRunes is the most text screened in one call, kept under Model Armor's 65536 token filter limit even for dense text
+	defaultMaxTextRunes = 60_000
+	// chunkOverlapDivisor sets the overlap between chunks to this fraction of the limit, so a phrase across a cut lands whole in one chunk
+	chunkOverlapDivisor = 20
+	// minChunkDivisor sets the shortest chunk a line break can end to this fraction of the limit
+	minChunkDivisor = 2
+	// maxParallelChunks is the most chunks screened at once, to stay inside the project's Model Armor quota
+	maxParallelChunks = 4
 )
 
 // Client screens parts against one Model Armor template
 type Client struct {
-	api      *armor.Client
-	template string
+	api          *armor.Client
+	template     string
+	maxTextRunes int
 }
 
 // Screener is an llmx.Screener that holds a connection the caller closes when done
@@ -61,7 +72,7 @@ func New(ctx context.Context, template string) (*Client, error) {
 		return nil, err
 	}
 
-	return &Client{api: api, template: template}, nil
+	return &Client{api: api, template: template, maxTextRunes: defaultMaxTextRunes}, nil
 }
 
 // NewScreener builds a client for the template when one is configured, an empty template returns a nil Screener
@@ -89,13 +100,112 @@ func (c *Client) Close() error {
 	return c.api.Close()
 }
 
-// Screen submits the part to Model Armor and reports which filters matched, skipped, or only need reporting
+// Screen submits the part to Model Armor and reports which filters matched, skipped, or only need reporting, screening long text in chunks
 func (c *Client) Screen(ctx context.Context, part llmx.Part) (llmx.Verdict, error) {
+	if part.Kind == llmx.PartText && c.maxTextRunes > 0 && utf8.RuneCountInString(part.Text) > c.maxTextRunes {
+		return c.screenChunks(ctx, chunkText(part.Text, c.maxTextRunes, c.maxTextRunes/chunkOverlapDivisor))
+	}
+
 	item, err := dataItem(part)
 	if err != nil {
 		return llmx.Verdict{}, err
 	}
 
+	return c.sanitize(ctx, item)
+}
+
+// screenChunks screens the chunks a few at a time and merges their verdicts, a blocked chunk wins over a failed one
+func (c *Client) screenChunks(ctx context.Context, chunks []string) (llmx.Verdict, error) {
+	verdicts := make([]llmx.Verdict, len(chunks))
+
+	var group errgroup.Group
+
+	group.SetLimit(maxParallelChunks)
+
+	for i, chunk := range chunks {
+		group.Go(func() error {
+			verdict, err := c.sanitize(ctx, textItem(chunk))
+			verdicts[i] = verdict
+
+			return err
+		})
+	}
+
+	err := group.Wait()
+	merged := mergeVerdicts(verdicts)
+
+	if merged.Blocked {
+		return merged, nil
+	}
+
+	if err != nil {
+		return llmx.Verdict{}, err
+	}
+
+	return merged, nil
+}
+
+// mergeVerdicts blocks when any verdict blocks and lists each filter once, a filter skipped on any chunk stays in Skipped
+func mergeVerdicts(verdicts []llmx.Verdict) llmx.Verdict {
+	var merged llmx.Verdict
+
+	for _, verdict := range verdicts {
+		merged.Blocked = merged.Blocked || verdict.Blocked
+		merged.Filters = append(merged.Filters, verdict.Filters...)
+		merged.Skipped = append(merged.Skipped, verdict.Skipped...)
+		merged.Reported = append(merged.Reported, verdict.Reported...)
+	}
+
+	merged.Filters = slices.Compact(slices.Sorted(slices.Values(merged.Filters)))
+	merged.Skipped = slices.Compact(slices.Sorted(slices.Values(merged.Skipped)))
+	merged.Reported = slices.Compact(slices.Sorted(slices.Values(merged.Reported)))
+
+	return merged
+}
+
+// chunkText splits text into overlapping pieces of at most limit runes, ending each at a line break in its second half when it has one
+func chunkText(text string, limit, overlap int) []string {
+	if limit <= 0 || utf8.RuneCountInString(text) <= limit {
+		return []string{text}
+	}
+
+	var chunks []string
+
+	for start := 0; ; {
+		window := text[start:]
+		end := runeOffset(window, limit)
+
+		if end == len(window) {
+			return append(chunks, window)
+		}
+
+		if cut := strings.LastIndexByte(window[:end], '\n'); cut >= runeOffset(window, limit/minChunkDivisor) {
+			end = cut + 1
+		}
+
+		chunk := window[:end]
+		chunks = append(chunks, chunk)
+		start += runeOffset(chunk, max(utf8.RuneCountInString(chunk)-overlap, 1))
+	}
+}
+
+// runeOffset returns the byte offset just past the first limit runes of text, or its length when it is shorter
+func runeOffset(text string, limit int) int {
+	count := 0
+
+	for i := range text {
+		if count == limit {
+			return i
+		}
+
+		count++
+	}
+
+	return len(text)
+}
+
+// sanitize screens one data item and reads its verdict
+func (c *Client) sanitize(ctx context.Context, item *modelarmorpb.DataItem) (llmx.Verdict, error) {
 	resp, err := c.api.SanitizeUserPrompt(ctx, &modelarmorpb.SanitizeUserPromptRequest{
 		Name:           c.template,
 		UserPromptData: item,
@@ -111,7 +221,7 @@ func (c *Client) Screen(ctx context.Context, part llmx.Part) (llmx.Verdict, erro
 func dataItem(part llmx.Part) (*modelarmorpb.DataItem, error) {
 	switch part.Kind {
 	case llmx.PartText:
-		return &modelarmorpb.DataItem{DataItem: &modelarmorpb.DataItem_Text{Text: part.Text}}, nil
+		return textItem(part.Text), nil
 	case llmx.PartBytes:
 		itemType, err := byteType(part.MIMEType)
 		if err != nil {
@@ -126,6 +236,11 @@ func dataItem(part llmx.Part) (*modelarmorpb.DataItem, error) {
 	default:
 		return nil, fmt.Errorf("%w: modelarmor screens text and bytes parts", llmx.ErrUnsupportedPart)
 	}
+}
+
+// textItem wraps text as a Model Armor data item
+func textItem(text string) *modelarmorpb.DataItem {
+	return &modelarmorpb.DataItem{DataItem: &modelarmorpb.DataItem_Text{Text: text}}
 }
 
 // byteType returns the Model Armor byte item type for a mime type, ignoring parameters such as charset

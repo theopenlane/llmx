@@ -58,7 +58,21 @@ if len(verdict.Reported) > 0 {
 
 ## Screen prompt text
 
-A text part is screened as text, with the same blocking, skipped, and reported rules:
+A text part is screened as text, with the same blocking, skipped, and reported rules.
+
+Model Armor skips the prompt injection and jailbreak, responsible AI, and CSAM filters on input over 65,536 tokens. So a text part over 60,000 runes (Unicode code points) is split into chunks:
+
+- Each chunk ends at a line break in its second half when it has one.
+- Neighbouring chunks overlap by a twentieth of the limit, so a phrase across a cut is still screened whole.
+- Up to 4 chunks are screened at once.
+
+The verdicts are merged:
+
+- The text is blocked when any chunk is blocked, even if another chunk failed.
+- Otherwise screening fails when any chunk fails.
+- `Filters`, `Skipped`, and `Reported` list each filter once across all chunks. A filter skipped on any chunk stays in `Skipped`, since part of the text went unscreened.
+
+Only text parts are chunked. A bytes part, including `text/plain` and `text/csv`, is sent whole. A document too large to screen as bytes can be screened by its text this way:
 
 ```go
 verdict, err := screener.Screen(ctx, llmx.TextPart(prompt))
