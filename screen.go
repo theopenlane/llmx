@@ -17,5 +17,6 @@ type Verdict struct {
 	// Reported names matched filters that do not stop the part, such as sensitive data the caller handles by policy
 	Reported []string
 	// Skipped names blocking filters that did not run, so the caller decides whether an unscreened part is acceptable
+	// a screener that splits a part may list a filter in both Filters and Skipped when it ran on some pieces only
 	Skipped []string
 }

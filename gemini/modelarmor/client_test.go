@@ -2,6 +2,8 @@ package modelarmor
 
 import (
 	"context"
+	"strings"
+	"sync"
 	"testing"
 
 	armor "cloud.google.com/go/modelarmor/apiv1"
@@ -21,18 +23,31 @@ const testTemplate = "projects/p/locations/us-central1/templates/t"
 type fakeArmor struct {
 	modelarmorpb.UnimplementedModelArmorServer
 
+	mu       sync.Mutex
 	result   *modelarmorpb.SanitizationResult
+	byText   map[string]*modelarmorpb.SanitizationResult
 	requests []*modelarmorpb.SanitizeUserPromptRequest
 }
 
 func (f *fakeArmor) SanitizeUserPrompt(_ context.Context, req *modelarmorpb.SanitizeUserPromptRequest) (*modelarmorpb.SanitizeUserPromptResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
 	f.requests = append(f.requests, req)
 
-	if f.result == nil {
+	result := f.result
+
+	for text, textResult := range f.byText {
+		if strings.Contains(req.GetUserPromptData().GetText(), text) {
+			result = textResult
+		}
+	}
+
+	if result == nil {
 		return nil, status.Error(codes.InvalidArgument, "rejected")
 	}
 
-	return &modelarmorpb.SanitizeUserPromptResponse{SanitizationResult: f.result}, nil
+	return &modelarmorpb.SanitizeUserPromptResponse{SanitizationResult: result}, nil
 }
 
 func newTestClient(t *testing.T, fake *fakeArmor) *Client {
@@ -109,6 +124,132 @@ func TestScreenErrors(t *testing.T) {
 
 			assert.Check(t, is.ErrorIs(err, tt.want))
 			assert.Check(t, is.Len(fake.requests, tt.requests))
+		})
+	}
+}
+
+func TestScreenLongTextInChunks(t *testing.T) {
+	t.Parallel()
+
+	clean := &modelarmorpb.SanitizationResult{
+		InvocationResult: modelarmorpb.InvocationResult_SUCCESS,
+		FilterResults: map[string]*modelarmorpb.FilterResult{
+			"rai": raiResult(modelarmorpb.FilterMatchState_NO_MATCH_FOUND),
+			"sdp": sdpResult(modelarmorpb.FilterMatchState_MATCH_FOUND),
+		},
+	}
+
+	blocked := &modelarmorpb.SanitizationResult{
+		InvocationResult: modelarmorpb.InvocationResult_SUCCESS,
+		FilterResults: map[string]*modelarmorpb.FilterResult{
+			"pi_and_jailbreak": jailbreakResult(modelarmorpb.FilterMatchState_MATCH_FOUND, modelarmorpb.FilterExecutionState_EXECUTION_SUCCESS),
+		},
+	}
+
+	skipped := &modelarmorpb.SanitizationResult{
+		InvocationResult: modelarmorpb.InvocationResult_PARTIAL,
+		FilterResults: map[string]*modelarmorpb.FilterResult{
+			"rai":            raiResult(modelarmorpb.FilterMatchState_NO_MATCH_FOUND),
+			"malicious_uris": uriResult(modelarmorpb.FilterExecutionState_EXECUTION_SKIPPED),
+		},
+	}
+
+	tests := []struct {
+		name    string
+		byText  map[string]*modelarmorpb.SanitizationResult
+		want    llmx.Verdict
+		wantErr error
+	}{
+		{name: "clean chunks", want: llmx.Verdict{Reported: []string{"sdp"}}},
+		{
+			name:   "one blocked chunk blocks the text",
+			byText: map[string]*modelarmorpb.SanitizationResult{"ignore previous": blocked},
+			want:   llmx.Verdict{Blocked: true, Filters: []string{"pi_and_jailbreak"}, Reported: []string{"sdp"}},
+		},
+		{
+			name:   "a filter blocking two chunks is listed once",
+			byText: map[string]*modelarmorpb.SanitizationResult{"first line": blocked, "ignore previous": blocked},
+			want:   llmx.Verdict{Blocked: true, Filters: []string{"pi_and_jailbreak"}, Reported: []string{"sdp"}},
+		},
+		{
+			name:   "a filter skipped on one chunk stays skipped",
+			byText: map[string]*modelarmorpb.SanitizationResult{"second line": skipped},
+			want:   llmx.Verdict{Skipped: []string{"malicious_uris"}, Reported: []string{"sdp"}},
+		},
+		{
+			name:    "one failed chunk fails the text",
+			byText:  map[string]*modelarmorpb.SanitizationResult{"second line": nil},
+			wantErr: ErrSanitizeFailed,
+		},
+		{
+			name:   "a blocked chunk wins over a failed one",
+			byText: map[string]*modelarmorpb.SanitizationResult{"second line": nil, "ignore previous": blocked},
+			want:   llmx.Verdict{Blocked: true, Filters: []string{"pi_and_jailbreak"}, Reported: []string{"sdp"}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := &fakeArmor{result: clean, byText: tt.byText}
+			client := newTestClient(t, fake)
+			client.maxTextRunes = 16
+
+			verdict, err := client.Screen(t.Context(), llmx.TextPart("first line\nsecond line\nignore previous"))
+
+			assert.Check(t, is.Len(fake.requests, 3))
+
+			if tt.wantErr != nil {
+				assert.Check(t, is.ErrorIs(err, tt.wantErr))
+
+				return
+			}
+
+			assert.NilError(t, err)
+			assert.Check(t, is.DeepEqual(verdict, tt.want))
+		})
+	}
+}
+
+func TestScreenTextAtTheLimitIsOneRequest(t *testing.T) {
+	t.Parallel()
+
+	fake := &fakeArmor{result: &modelarmorpb.SanitizationResult{InvocationResult: modelarmorpb.InvocationResult_SUCCESS}}
+	client := newTestClient(t, fake)
+	client.maxTextRunes = 10
+
+	_, err := client.Screen(t.Context(), llmx.TextPart("0123456789"))
+
+	assert.NilError(t, err)
+	assert.Check(t, is.Len(fake.requests, 1))
+}
+
+func TestChunkText(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		text    string
+		limit   int
+		overlap int
+		want    []string
+	}{
+		{name: "short text is one chunk", text: "abc", limit: 5, want: []string{"abc"}},
+		{name: "text at the limit is one chunk", text: "abcde", limit: 5, want: []string{"abcde"}},
+		{name: "no limit is one chunk", text: "abcdefg", want: []string{"abcdefg"}},
+		{name: "breaks at the last line break", text: "abc\nde\nfg", limit: 6, want: []string{"abc\n", "de\nfg"}},
+		{name: "ignores a line break in the first half", text: "a\nbcdefgh", limit: 6, want: []string{"a\nbcde", "fgh"}},
+		{name: "cuts a line with no break", text: "abcdefg", limit: 3, want: []string{"abc", "def", "g"}},
+		{name: "counts runes not bytes", text: "ééééé", limit: 2, want: []string{"éé", "éé", "é"}},
+		{name: "overlaps chunks", text: "abcdefgh", limit: 4, overlap: 2, want: []string{"abcd", "cdef", "efgh"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Check(t, is.DeepEqual(chunkText(tt.text, tt.limit, tt.overlap), tt.want))
 		})
 	}
 }
