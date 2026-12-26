@@ -14,7 +14,7 @@ require (
 	github.com/theopenlane/utils v0.7.6
 	golang.org/x/sync v0.25.0
 	google.golang.org/api v0.319.0
-	google.golang.org/genai v1.83.0
+	google.golang.org/genai v1.85.0
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261208174415-ec42e8b014cb
 	google.golang.org/grpc v1.86.0
 	gotest.tools/v3 v3.5.2
